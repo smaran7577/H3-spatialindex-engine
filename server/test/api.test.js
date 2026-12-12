@@ -136,6 +136,22 @@ describe('RideGrid Express + WebSocket API (M2)', () => {
     expect(types).toContain('driver_move');
     expect(types).toContain('match');
 
+    const simStart = await request(httpServer)
+      .post('/sim/start')
+      .send({ intervalMs: 60, fraction: 0.1 });
+    expect(simStart.status).toBe(200);
+    expect(simStart.body.running).toBe(true);
+
+    await new Promise((r) => setTimeout(r, 150));
+    const simStop = await request(httpServer).post('/sim/stop');
+    expect(simStop.status).toBe(200);
+    expect(simStop.body.running).toBe(false);
+
+    const simTick = received.find((e) => e.type === 'sim_tick');
+    expect(simTick).toBeDefined();
+    expect(simTick.movesCount).toBeGreaterThan(0);
+    expect(simTick.indexMovesPerSec).toBeGreaterThan(0);
+
     ws.close();
     await new Promise((resolve) => httpServer.close(resolve));
   });

@@ -7,7 +7,7 @@ import {
   chooseH3Resolution,
   createProjector,
 } from '@ridegrid/engine';
-import { generateDrivers } from '@ridegrid/sim';
+import { generateDrivers, stepDrivers } from '@ridegrid/sim';
 
 /**
  * In-memory spatial index state shared by Express routes and the WebSocket hub.
@@ -140,6 +140,43 @@ export class RideGridState {
     this.square.move(id, lat, lng);
     this.h3.move(id, lat, lng);
     return true;
+  }
+
+  /**
+   * Advance a fraction of drivers by one simulation tick and apply O(1)
+   * cell updates to SquareGrid and H3Grid, reporting measured moves/sec.
+   */
+  stepSimulation({ fraction = 0.2, maxStepDeg = 0.0005 } = {}) {
+    const allDrivers = Array.from(this.drivers.values());
+    const updates = stepDrivers(allDrivers, {
+      bbox: this.bbox,
+      fraction,
+      maxStepDeg,
+    });
+
+    const t0 = process.hrtime.bigint();
+    for (let i = 0; i < updates.length; i += 1) {
+      const u = updates[i];
+      this.square.move(u.id, u.lat, u.lng);
+      this.h3.move(u.id, u.lat, u.lng);
+    }
+    const elapsedSec = Number(process.hrtime.bigint() - t0) / 1e9;
+
+    // Keep BruteForce baselines in sync outside the grid move timing.
+    for (let i = 0; i < updates.length; i += 1) {
+      const u = updates[i];
+      this.bruteGc.move(u.id, u.lat, u.lng);
+      this.bruteEu.move(u.id, u.lat, u.lng);
+    }
+
+    const indexMovesPerSec =
+      updates.length > 0 ? Math.round(updates.length / Math.max(1e-6, elapsedSec)) : 0;
+
+    return {
+      updates,
+      movesCount: updates.length,
+      indexMovesPerSec,
+    };
   }
 
   /**

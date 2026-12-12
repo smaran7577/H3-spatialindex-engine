@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
-import { explainNearest, fetchCells, fetchDrivers, queryNearest, seedDrivers } from './api.js';
+import {
+  WS_URL,
+  explainNearest,
+  fetchCells,
+  fetchDrivers,
+  queryNearest,
+  seedDrivers,
+  startSimulation,
+  stopSimulation,
+} from './api.js';
 import BenchmarkPage from './components/BenchmarkPage.jsx';
 import MapView from './components/MapView.jsx';
 
@@ -35,6 +44,8 @@ export default function App() {
   const [explainData, setExplainData] = useState(null);
   const [explainStep, setExplainStep] = useState(0);
   const [explainPlaying, setExplainPlaying] = useState(false);
+  const [simRunning, setSimRunning] = useState(false);
+  const [simMetrics, setSimMetrics] = useState({ movesPerSec: 0, lastBatch: 0 });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
 
@@ -59,6 +70,33 @@ export default function App() {
 
   useEffect(() => {
     refreshMapData().catch((err) => setError(err.message));
+  }, []);
+
+  useEffect(() => {
+    const ws = new WebSocket(WS_URL);
+    ws.onmessage = (event) => {
+      try {
+        const msg = JSON.parse(event.data);
+        if (msg.type === 'sim_tick') {
+          const patch = new Map(msg.updates.map((u) => [u.id, u]));
+          setDrivers((prev) =>
+            prev.map((d) => {
+              const u = patch.get(d.id);
+              return u ? { ...d, lat: u.lat, lng: u.lng } : d;
+            })
+          );
+          setSimMetrics({
+            movesPerSec: msg.indexMovesPerSec,
+            lastBatch: msg.movesCount,
+          });
+        } else if (msg.type === 'sim_status') {
+          setSimRunning(Boolean(msg.running));
+        }
+      } catch {
+        // ignore malformed WS frames
+      }
+    };
+    return () => ws.close();
   }, []);
 
   useEffect(() => {
@@ -166,6 +204,21 @@ export default function App() {
     }
   }
 
+  async function toggleSimulation() {
+    try {
+      if (simRunning) {
+        await stopSimulation();
+        setSimRunning(false);
+      } else {
+        const fraction = driverCount > 5000 ? 0.05 : 0.2;
+        await startSimulation({ intervalMs: 250, fraction });
+        setSimRunning(true);
+      }
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -231,6 +284,20 @@ export default function App() {
                     </button>
                   ))}
                 </div>
+              </div>
+
+              <div className="control-row" style={{ marginTop: 8 }}>
+                <div className="control-label">
+                  <span>Live WS Simulation</span>
+                  <span style={{ color: simRunning ? '#4ade80' : '#93a3c8' }}>
+                    {simRunning
+                      ? `${simMetrics.movesPerSec.toLocaleString()} moves/s`
+                      : 'Paused'}
+                  </span>
+                </div>
+                <button className="primary-btn" onClick={toggleSimulation}>
+                  {simRunning ? 'Stop Live Sim' : 'Start Live Sim (O(1) moves)'}
+                </button>
               </div>
             </div>
 

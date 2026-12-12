@@ -22,6 +22,8 @@ export function createApp(options = {}) {
 
   /** @type {Set<import('ws').WebSocket>} */
   const wsClients = new Set();
+  let simTimer = null;
+  let simConfig = { running: false, intervalMs: 250, fraction: 0.2 };
 
   function broadcast(event) {
     if (wsClients.size === 0) return;
@@ -31,6 +33,29 @@ export function createApp(options = {}) {
         client.send(payload);
       }
     }
+  }
+
+  function stopSimulation() {
+    if (simTimer) {
+      clearInterval(simTimer);
+      simTimer = null;
+    }
+    simConfig.running = false;
+  }
+
+  function startSimulation({ intervalMs = 250, fraction = 0.2 } = {}) {
+    stopSimulation();
+    simConfig = { running: true, intervalMs, fraction };
+    simTimer = setInterval(() => {
+      const tick = state.stepSimulation({ fraction: simConfig.fraction });
+      broadcast({
+        type: 'sim_tick',
+        movesCount: tick.movesCount,
+        indexMovesPerSec: tick.indexMovesPerSec,
+        updates: tick.updates,
+      });
+    }, intervalMs);
+    return simConfig;
   }
 
   app.get('/health', (_req, res) => {
@@ -208,6 +233,24 @@ export function createApp(options = {}) {
     });
   });
 
+  app.get('/sim/status', (_req, res) => {
+    res.json(simConfig);
+  });
+
+  app.post('/sim/start', (req, res) => {
+    const intervalMs = Math.min(2000, Math.max(50, Number(req.body?.intervalMs ?? 250)));
+    const fraction = Math.min(1, Math.max(0.05, Number(req.body?.fraction ?? 0.2)));
+    const status = startSimulation({ intervalMs, fraction });
+    broadcast({ type: 'sim_status', ...status });
+    res.json({ ok: true, ...status });
+  });
+
+  app.post('/sim/stop', (_req, res) => {
+    stopSimulation();
+    broadcast({ type: 'sim_status', ...simConfig });
+    res.json({ ok: true, ...simConfig });
+  });
+
   /**
    * Attach WebSocket server on `/stream` to an existing Node HTTP server.
    */
@@ -220,14 +263,18 @@ export function createApp(options = {}) {
           type: 'connected',
           n: state.drivers.size,
           layout: state.layout,
+          simRunning: simConfig.running,
         })
       );
       ws.on('close', () => {
         wsClients.delete(ws);
       });
     });
+    httpServer.on('close', () => {
+      stopSimulation();
+    });
     return wss;
   }
 
-  return { app, state, broadcast, attachWebSocket };
+  return { app, state, broadcast, attachWebSocket, stopSimulation };
 }

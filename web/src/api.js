@@ -59,3 +59,15 @@ export function runBenchmark({ sizes = '1000,5000,20000', layout = 'uniform', qu
   });
   return requestJson(`/bench?${params.toString()}`);
 }
+
+export function startSimulation({ intervalMs = 250, fraction = 0.1 } = {}) {
+  return requestJson('/sim/start', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ intervalMs, fraction }),
+  });
+}
+
+export function stopSimulation() {
+  return requestJson('/sim/stop', { method: 'POST' });
+}
