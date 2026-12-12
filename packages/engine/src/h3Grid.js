@@ -1,6 +1,7 @@
 import {
   UNITS,
   cellToBoundary,
+  cellToLatLng,
   getHexagonAreaAvg,
   getHexagonEdgeLengthAvg,
   gridDisk,
@@ -57,6 +58,7 @@ export class H3Grid {
    * @param {{ minLat: number, maxLat: number, minLng: number, maxLng: number }} [options.bbox]
    * @param {number} [options.maxRing] Safety cap on ring expansion.
    * @param {number} [options.safetyFactor=1.2] Multiplier in safe(r) = safetyFactor * (r - 1) * e.
+   * @param {number} [options.hotspotThreshold=64] Refine coarse cells exceeding T drivers into res+1 children.
    */
   constructor(options = {}) {
     const {
@@ -65,6 +67,7 @@ export class H3Grid {
       bbox = DEFAULT_BBOX,
       maxRing,
       safetyFactor = 1.2,
+      hotspotThreshold = 64,
     } = options;
 
     this.bbox = bbox;
@@ -74,7 +77,13 @@ export class H3Grid {
     }
 
     this.safetyFactor = safetyFactor;
+    this.hotspotThreshold = hotspotThreshold;
+    this.childRes = Math.min(15, this.res + 1);
     this.edgeLengthM = getHexagonEdgeLengthAvg(this.res, UNITS.m);
+    this.childEdgeLengthM = getHexagonEdgeLengthAvg(this.childRes, UNITS.m);
+    // Conservative upper bound on any child hexagon's circumradius (center-to-vertex)
+    // accounting for spherical icosahedral distortion (~16% max).
+    this.childMaxRadiusM = 1.4 * this.childEdgeLengthM;
 
     // Default maxRing covers the bounding-box diagonal comfortably.
     const { widthKm, heightKm } = createProjector(bbox);
@@ -83,7 +92,9 @@ export class H3Grid {
 
     /** @type {Map<string, Set<string>>} */
     this.cells = new Map();
-    /** @type {Map<string, { id: string, lat: number, lng: number, cell: string, attrs: object }>} */
+    /** @type {Map<string, Map<string, Set<string>>>} Crowded coarse cells refined into res+1 sub-buckets */
+    this.refinedCells = new Map();
+    /** @type {Map<string, { id: string, lat: number, lng: number, cell: string, childCell: string|null, attrs: object }>} */
     this.drivers = new Map();
   }
 
@@ -112,6 +123,52 @@ export class H3Grid {
     }
   }
 
+  /** @private */
+  _addToChildCell(coarseCell, childCell, id) {
+    const subMap = this.refinedCells.get(coarseCell);
+    if (!subMap) return;
+    let bucket = subMap.get(childCell);
+    if (!bucket) {
+      bucket = new Set();
+      subMap.set(childCell, bucket);
+    }
+    bucket.add(id);
+  }
+
+  /** @private */
+  _removeFromChildCell(coarseCell, childCell, id) {
+    if (!childCell) return;
+    const subMap = this.refinedCells.get(coarseCell);
+    if (!subMap) return;
+    const bucket = subMap.get(childCell);
+    if (!bucket) return;
+    bucket.delete(id);
+    if (bucket.size === 0) {
+      subMap.delete(childCell);
+    }
+  }
+
+  /**
+   * Promote a crowded coarse cell (> hotspotThreshold drivers) to also index
+   * its drivers at res + 1 so knn can skip distant child hexagons inside hotspots.
+   * Stored per coarse cell because H3 aperture-7 child hexagons overlap parent borders.
+   * @private
+   */
+  _maybeRefineCell(cell) {
+    if (this.res >= 15 || this.refinedCells.has(cell)) return;
+    const bucket = this.cells.get(cell);
+    if (!bucket || bucket.size <= this.hotspotThreshold) return;
+
+    const subMap = new Map();
+    this.refinedCells.set(cell, subMap);
+    for (const id of bucket) {
+      const driver = this.drivers.get(id);
+      const childCell = latLngToCell(driver.lat, driver.lng, this.childRes);
+      driver.childCell = childCell;
+      this._addToChildCell(cell, childCell, id);
+    }
+  }
+
   /**
    * Insert (or overwrite) a driver at WGS84 (lat, lng).
    * Time complexity: O(1) average (single latLngToCell hash + Map/Set update).
@@ -125,10 +182,19 @@ export class H3Grid {
     const existing = this.drivers.get(id);
     if (existing) {
       this._removeFromCell(existing.cell, id);
+      this._removeFromChildCell(existing.cell, existing.childCell, id);
     }
     const cell = latLngToCell(lat, lng, this.res);
     this._addToCell(cell, id);
-    this.drivers.set(id, { id, lat, lng, cell, attrs });
+
+    let childCell = null;
+    if (this.refinedCells.has(cell)) {
+      childCell = latLngToCell(lat, lng, this.childRes);
+      this._addToChildCell(cell, childCell, id);
+    }
+
+    this.drivers.set(id, { id, lat, lng, cell, childCell, attrs });
+    this._maybeRefineCell(cell);
   }
 
   /**
@@ -142,6 +208,7 @@ export class H3Grid {
     const existing = this.drivers.get(id);
     if (!existing) return false;
     this._removeFromCell(existing.cell, id);
+    this._removeFromChildCell(existing.cell, existing.childCell, id);
     this.drivers.delete(id);
     return true;
   }
@@ -160,14 +227,28 @@ export class H3Grid {
     const driver = this.drivers.get(id);
     if (!driver) return false;
 
+    const prevCell = driver.cell;
     const nextCell = latLngToCell(lat, lng, this.res);
-    if (nextCell !== driver.cell) {
-      this._removeFromCell(driver.cell, id);
+    if (nextCell !== prevCell) {
+      this._removeFromCell(prevCell, id);
+      this._removeFromChildCell(prevCell, driver.childCell, id);
       this._addToCell(nextCell, id);
       driver.cell = nextCell;
+      driver.childCell = null;
     }
+
+    if (this.refinedCells.has(nextCell)) {
+      const nextChild = latLngToCell(lat, lng, this.childRes);
+      if (nextChild !== driver.childCell) {
+        this._removeFromChildCell(nextCell, driver.childCell, id);
+        this._addToChildCell(nextCell, nextChild, id);
+        driver.childCell = nextChild;
+      }
+    }
+
     driver.lat = lat;
     driver.lng = lng;
+    this._maybeRefineCell(nextCell);
     return true;
   }
 
@@ -231,6 +312,51 @@ export class H3Grid {
     let driversSeen = 0;
     let rings = 0;
 
+    const scanBucket = (bucket) => {
+      for (const id of bucket) {
+        const driver = this.drivers.get(id);
+        if (filter && !filter(driver.attrs)) {
+          continue;
+        }
+        const dist = h3GreatCircleDistance([lat, lng], [driver.lat, driver.lng], UNITS.m);
+        pointsMeasured += 1;
+        candidates.push({ id, dist });
+      }
+    };
+
+    const scanRefinedCell = (coarseCell) => {
+      // Descend into res+1 sub-buckets stored for this crowded cell, ordered by
+      // triangle-inequality lower bound so distant child hexes are pruned.
+      const subMap = this.refinedCells.get(coarseCell);
+      const populated = [];
+      for (const [child, cBucket] of subMap.entries()) {
+        if (cBucket.size === 0) continue;
+        const [cLat, cLng] = cellToLatLng(child);
+        const centerDist = h3GreatCircleDistance([lat, lng], [cLat, cLng], UNITS.m);
+        const minPossibleDist = Math.max(0, centerDist - this.childMaxRadiusM);
+        populated.push({ cBucket, minPossibleDist });
+      }
+      populated.sort((a, b) => a.minPossibleDist - b.minPossibleDist);
+
+      let kthBound = Infinity;
+      if (candidates.length >= k) {
+        candidates.sort(compareCandidates);
+        kthBound = candidates[k - 1].dist;
+      }
+
+      for (let i = 0; i < populated.length; i += 1) {
+        if (populated[i].minPossibleDist > kthBound) {
+          break;
+        }
+        cellsChecked += 1;
+        scanBucket(populated[i].cBucket);
+        if (candidates.length >= k) {
+          candidates.sort(compareCandidates);
+          kthBound = candidates[k - 1].dist;
+        }
+      }
+    };
+
     for (let r = 0; r <= this.maxRing; r += 1) {
       rings += 1;
       const ring = this._ringCells(origin, r);
@@ -241,14 +367,10 @@ export class H3Grid {
         if (!bucket) continue;
 
         driversSeen += bucket.size;
-        for (const id of bucket) {
-          const driver = this.drivers.get(id);
-          if (filter && !filter(driver.attrs)) {
-            continue;
-          }
-          const dist = h3GreatCircleDistance([lat, lng], [driver.lat, driver.lng], UNITS.m);
-          pointsMeasured += 1;
-          candidates.push({ id, dist });
+        if (this.refinedCells.has(cell)) {
+          scanRefinedCell(cell);
+        } else {
+          scanBucket(bucket);
         }
       }
 

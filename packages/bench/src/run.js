@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   benchmarkSize,
+  runHotspotBenchmark,
   runMoveThroughput,
   runParameterSweeps,
   runSizeBenchmarks,
@@ -38,6 +39,7 @@ const clustered20k = benchmarkSize({
 const uniform20k = sizeResults.find((r) => r.n === 20000);
 const sweeps = runParameterSweeps({ n: 20000, k, layout: 'uniform', queriesCount });
 const moveThroughput = runMoveThroughput({ n: 20000, steps: 5 });
+const hotspotBeforeAfter = runHotspotBenchmark({ n: 20000, k, queriesCount });
 
 // Build CSV rows
 const csvLines = [
@@ -126,6 +128,7 @@ const payload = {
   },
   sweeps,
   moveThroughput,
+  hotspotBeforeAfter,
   resumeBullet,
 };
 
@@ -199,6 +202,15 @@ console.table([
   { Engine: 'SquareGrid', ...moveThroughput.squareGrid },
   { Engine: 'H3Grid', ...moveThroughput.h3Grid },
 ]);
+
+console.log('\n=== 6. H3 Hotspot Refinement Before vs After (Clustered n=20,000, T=64) ===');
+console.table([
+  { Mode: 'Before (flat res 9)', ...hotspotBeforeAfter.before },
+  { Mode: 'After (refined res 9->10)', ...hotspotBeforeAfter.after },
+]);
+console.log(
+  `Refined crowded cells: ${hotspotBeforeAfter.refinedCellCount} | Speedup: ${hotspotBeforeAfter.speedupAfterVsBefore}x | Points measured reduction: ${hotspotBeforeAfter.pointsReductionPct}%`
+);
 
 console.log('\n=== Resume Bullet ===');
 console.log(resumeBullet);

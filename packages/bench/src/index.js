@@ -256,3 +256,62 @@ export function runMoveThroughput(options = {}) {
     h3Grid: measureMoves(h3),
   };
 }
+
+/**
+ * Before/after clustered-data benchmark for H3 hotspot refinement (T=64 vs disabled).
+ * Queries are sampled around the 3 hotspots (realistic surge-demand traffic).
+ */
+export function runHotspotBenchmark(options = {}) {
+  const { n = 20000, k = 5, queriesCount = 200, bbox = DEFAULT_BBOX, seed = 42 } = options;
+  const drivers = generateDrivers({ count: n, layout: 'clustered', bbox, seed });
+  const rand = createRng(seed + 55);
+
+  const latSpan = bbox.maxLat - bbox.minLat;
+  const lngSpan = bbox.maxLng - bbox.minLng;
+  const hotspots = [
+    { lat: bbox.minLat + latSpan * 0.56, lng: bbox.minLng + lngSpan * 0.26 },
+    { lat: bbox.minLat + latSpan * 0.44, lng: bbox.minLng + lngSpan * 0.48 },
+    { lat: bbox.minLat + latSpan * 0.62, lng: bbox.minLng + lngSpan * 0.72 },
+  ];
+
+  const allQueries = [];
+  for (let i = 0; i < 30 + queriesCount; i += 1) {
+    const h = hotspots[i % hotspots.length];
+    allQueries.push({
+      lat: h.lat + (rand() - 0.5) * latSpan * 0.06,
+      lng: h.lng + (rand() - 0.5) * lngSpan * 0.06,
+    });
+  }
+  const warmup = allQueries.slice(0, 30);
+  const timed = allQueries.slice(30);
+
+  const res = chooseH3Resolution(n, bbox);
+  const before = new H3Grid({ res, bbox, hotspotThreshold: Infinity });
+  const after = new H3Grid({ res, bbox, hotspotThreshold: 64 });
+  const brute = new BruteForce({ metric: 'greatCircle', bbox });
+
+  for (const d of drivers) {
+    before.insert(d.id, d.lat, d.lng, d.attrs);
+    after.insert(d.id, d.lat, d.lng, d.attrs);
+    brute.insert(d.id, d.lat, d.lng, d.attrs);
+  }
+
+  assertExactParity(after, brute, timed, k, `H3HotspotRefined(n=${n})`);
+
+  const beforeStats = measureQueries(before, warmup, timed, k);
+  const afterStats = measureQueries(after, warmup, timed, k);
+
+  return {
+    n,
+    res,
+    refinedCellCount: after.refinedCells.size,
+    before: beforeStats,
+    after: afterStats,
+    speedupAfterVsBefore: Number(
+      (beforeStats.meanUs / Math.max(0.01, afterStats.meanUs)).toFixed(2)
+    ),
+    pointsReductionPct: Number(
+      ((1 - afterStats.avgPointsMeasured / Math.max(1, beforeStats.avgPointsMeasured)) * 100).toFixed(2)
+    ),
+  };
+}
