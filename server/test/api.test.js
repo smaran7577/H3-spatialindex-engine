@@ -95,6 +95,15 @@ describe('RideGrid Express + WebSocket API (M2)', () => {
     expect(res.body.results[0].h3Grid).toHaveProperty('latencyReductionPct');
   });
 
+  it('GET /explain returns ring-by-ring expansion steps', async () => {
+    const { app } = createApp({ seedFile });
+    const res = await request(app).get('/explain?lat=17.425&lng=78.445&k=3&engine=h3');
+    expect(res.status).toBe(200);
+    expect(res.body.results.length).toBe(3);
+    expect(res.body.steps.length).toBeGreaterThan(0);
+    expect(res.body.steps.at(-1).stopped).toBe(true);
+  });
+
   it('WS /stream pushes driver movement and match events', async () => {
     const { app, attachWebSocket } = createApp({ seedFile });
     const httpServer = http.createServer(app);

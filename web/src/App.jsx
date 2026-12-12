@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { fetchCells, fetchDrivers, queryNearest, seedDrivers } from './api.js';
+import { explainNearest, fetchCells, fetchDrivers, queryNearest, seedDrivers } from './api.js';
 import BenchmarkPage from './components/BenchmarkPage.jsx';
 import MapView from './components/MapView.jsx';
 
@@ -32,6 +32,9 @@ export default function App() {
 
   const [queryPoint, setQueryPoint] = useState(null);
   const [matchResult, setMatchResult] = useState(null);
+  const [explainData, setExplainData] = useState(null);
+  const [explainStep, setExplainStep] = useState(0);
+  const [explainPlaying, setExplainPlaying] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
 
@@ -65,6 +68,18 @@ export default function App() {
       .catch(() => {});
   }, [engine]);
 
+  useEffect(() => {
+    if (!explainPlaying || !explainData?.steps?.length) return;
+    if (explainStep >= explainData.steps.length - 1) {
+      setExplainPlaying(false);
+      return;
+    }
+    const timer = setTimeout(() => {
+      setExplainStep((s) => Math.min(s + 1, explainData.steps.length - 1));
+    }, 650);
+    return () => clearTimeout(timer);
+  }, [explainPlaying, explainStep, explainData]);
+
   const runQuery = useCallback(
     async (lat, lng, overrides = {}) => {
       const activeEngine = overrides.engine ?? engine;
@@ -88,6 +103,8 @@ export default function App() {
         });
         setMatchResult(res);
         setAutoParamsInfo(res.params);
+        setExplainData(null);
+        setExplainPlaying(false);
         if (!isAuto) {
           const cellRes = await fetchCells(activeEngine === 'brute' ? 'h3' : activeEngine);
           setCells(cellRes.cells);
@@ -98,6 +115,26 @@ export default function App() {
     },
     [engine, k, vehicleType, autoParam, h3Res, cellSizeKm]
   );
+
+  async function handleExplain() {
+    if (!queryPoint) return;
+    try {
+      const res = await explainNearest({
+        lat: queryPoint.lat,
+        lng: queryPoint.lng,
+        k,
+        engine,
+        type: vehicleType || undefined,
+        res: !autoParam && engine === 'h3' ? h3Res : undefined,
+        cellSize: !autoParam && engine === 'square' ? cellSizeKm : undefined,
+      });
+      setExplainData(res);
+      setExplainStep(0);
+      setExplainPlaying(true);
+    } catch (err) {
+      setError(err.message);
+    }
+  }
 
   async function handleSeed(nextN, nextLayout) {
     setBusy(true);
@@ -384,6 +421,91 @@ export default function App() {
                     </li>
                   ))}
                 </ul>
+
+                {engine !== 'brute' && (
+                  <div style={{ marginTop: 10 }}>
+                    <button className="primary-btn" style={{ width: '100%' }} onClick={handleExplain}>
+                      Animate Ring Expansion
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {explainData?.steps?.length > 0 && (
+              <div className="card">
+                <h2>Query Explainer (Ring {explainData.steps[explainStep].ring})</h2>
+                <div className="btn-group" style={{ marginBottom: 8 }}>
+                  <button
+                    className="small-btn"
+                    onClick={() => setExplainPlaying((p) => !p)}
+                  >
+                    {explainPlaying ? 'Pause' : 'Play'}
+                  </button>
+                  <button
+                    className="small-btn"
+                    onClick={() => {
+                      setExplainPlaying(false);
+                      setExplainStep((s) => Math.max(0, s - 1));
+                    }}
+                  >
+                    Prev
+                  </button>
+                  <button
+                    className="small-btn"
+                    onClick={() => {
+                      setExplainPlaying(false);
+                      setExplainStep((s) => Math.min(explainData.steps.length - 1, s + 1));
+                    }}
+                  >
+                    Next
+                  </button>
+                  <button
+                    className="small-btn"
+                    onClick={() => {
+                      setExplainPlaying(false);
+                      setExplainData(null);
+                    }}
+                  >
+                    Clear
+                  </button>
+                </div>
+
+                <input
+                  type="range"
+                  min="0"
+                  max={explainData.steps.length - 1}
+                  value={explainStep}
+                  onChange={(e) => {
+                    setExplainPlaying(false);
+                    setExplainStep(Number(e.target.value));
+                  }}
+                />
+
+                {(() => {
+                  const st = explainData.steps[explainStep];
+                  return (
+                    <div style={{ fontSize: '0.78rem', marginTop: 6, color: '#cbd5e1', lineHeight: 1.45 }}>
+                      <div>
+                        Cells scanned in ring: <strong>{st.cells.length}</strong> | Points measured:{' '}
+                        <strong>{st.pointsMeasuredSoFar}</strong>
+                      </div>
+                      <div>
+                        <span style={{ color: '#22c55e' }}>k-th dist (dashed green):</span>{' '}
+                        {st.kthDistM != null ? `${st.kthDistM} m` : `< ${k} candidates yet`}
+                      </div>
+                      <div>
+                        <span style={{ color: '#c084fc' }}>Safe boundary (purple):</span>{' '}
+                        {st.safeRadiusM} m
+                      </div>
+                      <div style={{ marginTop: 4, color: st.stopped ? '#4ade80' : '#fbbf24' }}>
+                        {st.stopped
+                          ? 'STOP: k-th distance <= safe radius (or all drivers seen).'
+                          : 'EXPAND: unseen drivers could lie closer than k-th candidate.'}
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             )}
           </aside>
@@ -395,6 +517,8 @@ export default function App() {
             heatmapMode={heatmapMode}
             queryPoint={queryPoint}
             matchResult={matchResult}
+            explainData={explainData}
+            explainStep={explainStep}
             onMapClick={(lat, lng) => runQuery(lat, lng)}
           />
         </div>

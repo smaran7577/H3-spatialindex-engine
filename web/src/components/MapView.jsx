@@ -10,7 +10,8 @@ function heatColor(count, maxCount) {
 
 /**
  * Leaflet canvas-accelerated map rendering drivers, cell polygons (with optional
- * supply heatmap), the active rider query pin, and matched driver highlights.
+ * supply heatmap), the active rider query pin, matched driver highlights,
+ * and optional Query Explainer ring + safe-boundary overlays.
  */
 export default function MapView({
   drivers,
@@ -19,6 +20,8 @@ export default function MapView({
   heatmapMode,
   queryPoint,
   matchResult,
+  explainData,
+  explainStep,
   onMapClick,
 }) {
   const containerRef = useRef(null);
@@ -26,6 +29,7 @@ export default function MapView({
   const canvasRendererRef = useRef(null);
   const layersRef = useRef({
     cells: null,
+    explainer: null,
     drivers: null,
     match: null,
   });
@@ -49,6 +53,7 @@ export default function MapView({
     canvasRendererRef.current = canvasRenderer;
 
     layersRef.current.cells = L.layerGroup().addTo(map);
+    layersRef.current.explainer = L.layerGroup().addTo(map);
     layersRef.current.drivers = L.layerGroup().addTo(map);
     layersRef.current.match = L.layerGroup().addTo(map);
 
@@ -89,6 +94,53 @@ export default function MapView({
       poly.addTo(group);
     }
   }, [cells, showCells, heatmapMode]);
+
+  // Render Query Explainer rings, k-th distance circle, and safe boundary circle
+  useEffect(() => {
+    const group = layersRef.current.explainer;
+    if (!group) return;
+    group.clearLayers();
+    if (!explainData?.steps?.length || !queryPoint) return;
+
+    const maxIdx = Math.min(explainStep, explainData.steps.length - 1);
+    for (let i = 0; i <= maxIdx; i += 1) {
+      const step = explainData.steps[i];
+      const isCurrent = i === maxIdx;
+      for (const cell of step.cells) {
+        L.polygon(cell.polygon, {
+          renderer: canvasRendererRef.current,
+          color: isCurrent ? '#f59e0b' : '#38bdf8',
+          weight: isCurrent ? 2 : 1,
+          opacity: isCurrent ? 0.95 : 0.5,
+          fillColor: isCurrent ? '#f59e0b' : '#38bdf8',
+          fillOpacity: isCurrent ? 0.25 : 0.1,
+          interactive: false,
+        }).addTo(group);
+      }
+    }
+
+    const active = explainData.steps[maxIdx];
+    if (active.kthDistM != null && active.kthDistM > 0) {
+      L.circle([queryPoint.lat, queryPoint.lng], {
+        radius: active.kthDistM,
+        color: '#22c55e',
+        weight: 2,
+        dashArray: '6 5',
+        fill: false,
+        interactive: false,
+      }).addTo(group);
+    }
+    if (active.safeRadiusM > 0) {
+      L.circle([queryPoint.lat, queryPoint.lng], {
+        radius: active.safeRadiusM,
+        color: '#c084fc',
+        weight: 2.5,
+        fillColor: '#a855f7',
+        fillOpacity: 0.06,
+        interactive: false,
+      }).addTo(group);
+    }
+  }, [explainData, explainStep, queryPoint]);
 
   // Render drivers on Leaflet Canvas (handles 20k dots smoothly)
   useEffect(() => {

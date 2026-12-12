@@ -281,6 +281,108 @@ export class SquareGridCartesian {
       stats: { cellsChecked, pointsMeasured, rings },
     };
   }
+
+  /**
+   * Trace ring-by-ring expansion for visualization (Query Explainer).
+   * Records cell coordinates, candidate k-th distance, and safe radius per ring.
+   */
+  explain(x, y, k, filter) {
+    if (k <= 0 || this.drivers.size === 0) {
+      return { results: [], stats: { cellsChecked: 0, pointsMeasured: 0, rings: 0 }, steps: [] };
+    }
+
+    const cs = this.cs;
+    const cx = Math.floor(x / cs);
+    const cy = Math.floor(y / cs);
+    const candidates = [];
+    const steps = [];
+    let cellsChecked = 0;
+    let pointsMeasured = 0;
+    let rings = 0;
+
+    for (let r = 0; ; r += 1) {
+      rings += 1;
+      const ringCells = [];
+
+      const scanCell = (cellX, cellY) => {
+        cellsChecked += 1;
+        const bucket = this.cells.get(cellX * this.G + cellY);
+        const count = bucket ? bucket.size : 0;
+        ringCells.push({ cellX, cellY, count });
+        if (!bucket) return;
+
+        for (const id of bucket) {
+          const driver = this.drivers.get(id);
+          if (filter && !filter(driver.attrs)) continue;
+          const dist = euclideanDistance(x, y, driver.x, driver.y);
+          pointsMeasured += 1;
+          candidates.push({ id, dist });
+        }
+      };
+
+      if (r === 0) {
+        if (cx >= 0 && cx < this.gridWidth && cy >= 0 && cy < this.gridHeight) {
+          scanCell(cx, cy);
+        }
+      } else {
+        const minX = Math.max(0, cx - r);
+        const maxX = Math.min(this.gridWidth - 1, cx + r);
+        const minY = Math.max(0, cy - r + 1);
+        const maxY = Math.min(this.gridHeight - 1, cy + r - 1);
+
+        const bottomY = cy - r;
+        if (bottomY >= 0 && bottomY < this.gridHeight) {
+          for (let ix = minX; ix <= maxX; ix += 1) scanCell(ix, bottomY);
+        }
+        const topY = cy + r;
+        if (topY >= 0 && topY < this.gridHeight) {
+          for (let ix = minX; ix <= maxX; ix += 1) scanCell(ix, topY);
+        }
+        const leftX = cx - r;
+        if (leftX >= 0 && leftX < this.gridWidth) {
+          for (let iy = minY; iy <= maxY; iy += 1) scanCell(leftX, iy);
+        }
+        const rightX = cx + r;
+        if (rightX >= 0 && rightX < this.gridWidth) {
+          for (let iy = minY; iy <= maxY; iy += 1) scanCell(rightX, iy);
+        }
+      }
+
+      const coversWholeMap =
+        cx - r <= 0 &&
+        cx + r >= this.gridWidth - 1 &&
+        cy - r <= 0 &&
+        cy + r >= this.gridHeight - 1;
+
+      candidates.sort(compareCandidates);
+      const kthDist = candidates.length >= k ? candidates[k - 1].dist : null;
+      const safe = Math.min(
+        x - (cx - r) * cs,
+        (cx + r + 1) * cs - x,
+        y - (cy - r) * cs,
+        (cy + r + 1) * cs - y
+      );
+      const stopped = (kthDist !== null && kthDist <= safe) || coversWholeMap;
+
+      steps.push({
+        ring: r,
+        cells: ringCells,
+        candidatesCount: candidates.length,
+        pointsMeasuredSoFar: pointsMeasured,
+        kthDist,
+        safeRadius: Math.max(0, safe),
+        stopped,
+      });
+
+      if (stopped) break;
+    }
+
+    return {
+      results: candidates.slice(0, k),
+      stats: { cellsChecked, pointsMeasured, rings },
+      steps,
+    };
+  }
 }
 
 /**
@@ -338,5 +440,47 @@ export class SquareGrid {
   knn(lat, lng, k, filter) {
     const { x, y } = this.projector.project(lat, lng);
     return this.core.knn(x, y, k, filter);
+  }
+
+  /**
+   * Trace ring-by-ring expansion with cell lat/lng polygons and metre distances.
+   */
+  explain(lat, lng, k, filter) {
+    const { x, y } = this.projector.project(lat, lng);
+    const out = this.core.explain(x, y, k, filter);
+    const { cs } = this.core;
+
+    const steps = out.steps.map((s) => ({
+      ring: s.ring,
+      cells: s.cells.map(({ cellX, cellY, count }) => {
+        const x0 = cellX * cs;
+        const y0 = cellY * cs;
+        const sw = this.projector.unproject(x0, y0);
+        const se = this.projector.unproject(x0 + cs, y0);
+        const ne = this.projector.unproject(x0 + cs, y0 + cs);
+        const nw = this.projector.unproject(x0, y0 + cs);
+        return {
+          id: `${cellX},${cellY}`,
+          count,
+          polygon: [
+            [sw.lat, sw.lng],
+            [se.lat, se.lng],
+            [ne.lat, ne.lng],
+            [nw.lat, nw.lng],
+          ],
+        };
+      }),
+      candidatesCount: s.candidatesCount,
+      pointsMeasuredSoFar: s.pointsMeasuredSoFar,
+      kthDistM: s.kthDist !== null ? Number((s.kthDist * 1000).toFixed(2)) : null,
+      safeRadiusM: Number((s.safeRadius * 1000).toFixed(2)),
+      stopped: s.stopped,
+    }));
+
+    return {
+      results: out.results,
+      stats: out.stats,
+      steps,
+    };
   }
 }

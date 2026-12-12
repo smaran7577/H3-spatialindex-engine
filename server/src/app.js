@@ -132,6 +132,26 @@ export function createApp(options = {}) {
     return res.json(response);
   });
 
+  app.get('/explain', (req, res) => {
+    const lat = Number(req.query.lat);
+    const lng = Number(req.query.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      return res.status(400).json({ error: 'numeric query params lat and lng are required' });
+    }
+
+    const k = req.query.k !== undefined ? Number(req.query.k) : 5;
+    const engine = req.query.engine === 'square' ? 'square' : 'h3';
+    const type = req.query.type ? String(req.query.type) : undefined;
+    const available =
+      req.query.available !== undefined ? req.query.available === 'true' : undefined;
+    const cellSize = req.query.cellSize !== undefined ? Number(req.query.cellSize) : undefined;
+    const resParam = req.query.res !== undefined ? Number(req.query.res) : undefined;
+
+    return res.json(
+      state.explainNearest({ lat, lng, k, type, available, engine, cellSize, res: resParam })
+    );
+  });
+
   app.post('/seed', (req, res) => {
     const nRaw = req.query.n ?? req.body?.n ?? 5000;
     const layout = String(req.query.layout ?? req.body?.layout ?? 'uniform');

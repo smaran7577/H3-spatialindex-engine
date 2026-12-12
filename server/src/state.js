@@ -209,6 +209,42 @@ export class RideGridState {
   }
 
   /**
+   * Explain ring-by-ring search expansion for SquareGrid or H3Grid.
+   */
+  explainNearest({ lat, lng, k = 5, type, available, engine = 'h3', cellSize, res }) {
+    if (engine === 'square' && cellSize !== undefined && cellSize !== this.cellSizeKm) {
+      this._rebuildSquare(cellSize);
+    }
+    if (engine === 'h3' && res !== undefined && res !== this.h3Res) {
+      this._rebuildH3(res);
+    }
+
+    const filter =
+      type || available !== undefined
+        ? (attrs) => {
+            if (type && attrs.type !== type) return false;
+            if (available !== undefined && attrs.available !== available) return false;
+            return true;
+          }
+        : undefined;
+
+    const target = engine === 'square' ? this.square : this.h3;
+    const out = target.explain(lat, lng, k, filter);
+
+    return {
+      engine: engine === 'square' ? 'square' : 'h3',
+      unit: engine === 'square' ? 'km' : 'm',
+      params: { cellSizeKm: this.cellSizeKm, h3Res: this.h3Res },
+      results: out.results.map((r) => {
+        const d = this.drivers.get(r.id);
+        return { id: r.id, dist: r.dist, lat: d?.lat, lng: d?.lng, attrs: d?.attrs };
+      }),
+      stats: out.stats,
+      steps: out.steps,
+    };
+  }
+
+  /**
    * Return populated cells and polygon bounds for map overlay rendering.
    */
   getCells(engine = 'h3') {

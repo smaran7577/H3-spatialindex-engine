@@ -276,4 +276,76 @@ export class H3Grid {
       stats: { cellsChecked, pointsMeasured, rings },
     };
   }
+
+  /**
+   * Trace H3 ring-by-ring expansion with cell polygons, k-th distance, and safe radius.
+   */
+  explain(lat, lng, k, filter) {
+    if (k <= 0 || this.drivers.size === 0) {
+      return { results: [], stats: { cellsChecked: 0, pointsMeasured: 0, rings: 0 }, steps: [] };
+    }
+
+    const origin = latLngToCell(lat, lng, this.res);
+    const candidates = [];
+    const steps = [];
+    let cellsChecked = 0;
+    let pointsMeasured = 0;
+    let driversSeen = 0;
+    let rings = 0;
+
+    for (let r = 0; r <= this.maxRing; r += 1) {
+      rings += 1;
+      const ring = this._ringCells(origin, r);
+      const ringCells = [];
+
+      for (const cell of ring) {
+        cellsChecked += 1;
+        const bucket = this.cells.get(cell);
+        const count = bucket ? bucket.size : 0;
+        ringCells.push({
+          id: cell,
+          count,
+          polygon: cellToBoundary(cell),
+        });
+        if (!bucket) continue;
+
+        driversSeen += bucket.size;
+        for (const id of bucket) {
+          const driver = this.drivers.get(id);
+          if (filter && !filter(driver.attrs)) continue;
+          const dist = h3GreatCircleDistance([lat, lng], [driver.lat, driver.lng], UNITS.m);
+          pointsMeasured += 1;
+          candidates.push({ id, dist });
+        }
+      }
+
+      candidates.sort(compareCandidates);
+      const kthDistM = candidates.length >= k ? Number(candidates[k - 1].dist.toFixed(2)) : null;
+      const safeRadiusM = Number(
+        Math.max(0, this.safetyFactor * (r - 1) * this.edgeLengthM).toFixed(2)
+      );
+      const stopped =
+        driversSeen >= this.drivers.size ||
+        (kthDistM !== null && kthDistM <= safeRadiusM) ||
+        r === this.maxRing;
+
+      steps.push({
+        ring: r,
+        cells: ringCells,
+        candidatesCount: candidates.length,
+        pointsMeasuredSoFar: pointsMeasured,
+        kthDistM,
+        safeRadiusM,
+        stopped,
+      });
+
+      if (stopped) break;
+    }
+
+    return {
+      results: candidates.slice(0, k),
+      stats: { cellsChecked, pointsMeasured, rings },
+      steps,
+    };
+  }
 }
