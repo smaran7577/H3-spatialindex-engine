@@ -3,8 +3,8 @@
  * Pure math helpers with zero external dependencies or I/O.
  */
 
-/** Mean Earth radius in metres (IUGG standard, matches H3 greatCircleDistance). */
-export const EARTH_RADIUS_M = 6371008.8;
+/** Mean Earth radius in metres (IUGG authalic sphere, matches h3-js greatCircleDistance). */
+export const EARTH_RADIUS_M = 6371007.180918475;
 
 /** Approximate kilometres per degree of latitude. */
 const KM_PER_DEG_LAT = 110.57;
