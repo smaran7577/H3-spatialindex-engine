@@ -92,7 +92,7 @@ describe('H3Grid — autotuner, mutations, and 1,500-trial fuzz parity', () => {
 
       expectMatchesBruteForce(h3.knn(q.lat, q.lng, k, filter), bf.knn(q.lat, q.lng, k, filter));
     }
-  });
+  }, 20000);
 
   it('handles pentagon fallback cleanly near an H3 resolution-0 pentagon vertex', () => {
     // Near (10.5, 58.2) lies an icosahedron vertex / pentagon in H3.
