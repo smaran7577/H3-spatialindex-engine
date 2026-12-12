@@ -4,6 +4,7 @@ import {
   DEFAULT_BBOX,
   H3Grid,
   SquareGrid,
+  batchMatch,
   chooseH3Resolution,
   createProjector,
   dispatchRank,
@@ -290,6 +291,28 @@ export class RideGridState {
       results: ranked.results,
       stats: ranked.stats,
       takenUs: Number(takenUs.toFixed(2)),
+    };
+  }
+
+  /**
+   * Batch match multiple simultaneous riders without double-booking any driver.
+   */
+  batchMatchRiders({ riders, engine = 'h3', available = true, maxRadiusM = 10000 }) {
+    const target =
+      engine === 'brute' ? this.bruteGc : engine === 'square' ? this.square : this.h3;
+    const t0 = process.hrtime.bigint();
+    const out = batchMatch({
+      engine: target,
+      driverLookup: this.drivers,
+      riders,
+      available,
+      maxRadiusM,
+    });
+    const takenUs = Number(process.hrtime.bigint() - t0) / 1000;
+    return {
+      engine,
+      takenUs: Number(takenUs.toFixed(2)),
+      ...out,
     };
   }
 

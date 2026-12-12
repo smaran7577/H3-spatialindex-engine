@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_BBOX, H3Grid, dispatchRank } from '../src/index.js';
+import { DEFAULT_BBOX, H3Grid, batchMatch, dispatchRank } from '../src/index.js';
 
-describe('Dispatch Scoring (M5.4)', () => {
+describe('Dispatch Scoring & Batch Matching (M5.4 / M5.5)', () => {
   it('filters by available, type, maxRadiusM and ranks by distance + rating/idle penalties', () => {
     const h3 = new H3Grid({ res: 8, bbox: DEFAULT_BBOX });
 
@@ -33,5 +33,29 @@ describe('Dispatch Scoring (M5.4)', () => {
 
     expect(out.results.map((r) => r.id)).toEqual(['d-great', 'd-poor']);
     expect(out.results[0].score).toBeLessThan(out.results[1].score);
+  });
+
+  it('batchMatch assigns simultaneous riders to distinct drivers with no double-booking', () => {
+    const h3 = new H3Grid({ res: 8, bbox: DEFAULT_BBOX });
+    h3.insert('d1', 17.4200, 78.4400, { type: 'bike', available: true });
+    h3.insert('d2', 17.4230, 78.4400, { type: 'bike', available: true });
+
+    // Both riders stand closest to d1, but r1 is closer to d1 than r2 -> r1 gets d1, r2 gets d2
+    const out = batchMatch({
+      engine: h3,
+      driverLookup: h3.drivers,
+      riders: [
+        { id: 'r1', lat: 17.4201, lng: 78.4400 },
+        { id: 'r2', lat: 17.4208, lng: 78.4400 },
+        { id: 'r3', lat: 17.4210, lng: 78.4400 },
+      ],
+    });
+
+    expect(out.assignments.length).toBe(2);
+    const assignedDrivers = out.assignments.map((a) => a.driverId);
+    expect(new Set(assignedDrivers).size).toBe(2);
+    expect(out.assignments.find((a) => a.riderId === 'r1')?.driverId).toBe('d1');
+    expect(out.assignments.find((a) => a.riderId === 'r3')?.driverId).toBe('d2');
+    expect(out.unmatchedRiders).toEqual(['r2']);
   });
 });

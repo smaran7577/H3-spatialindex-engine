@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   WS_URL,
+  batchMatchRiders,
   explainNearest,
   fetchCells,
   fetchDrivers,
@@ -48,6 +49,7 @@ export default function App() {
   const [explainData, setExplainData] = useState(null);
   const [explainStep, setExplainStep] = useState(0);
   const [explainPlaying, setExplainPlaying] = useState(false);
+  const [batchResult, setBatchResult] = useState(null);
   const [simRunning, setSimRunning] = useState(false);
   const [simMetrics, setSimMetrics] = useState({ movesPerSec: 0, lastBatch: 0 });
   const [busy, setBusy] = useState(false);
@@ -135,6 +137,7 @@ export default function App() {
       const activeCell = overrides.cellSizeKm ?? cellSizeKm;
 
       setQueryPoint({ lat, lng });
+      setBatchResult(null);
       setError(null);
       try {
         let res;
@@ -252,6 +255,23 @@ export default function App() {
     }
   }
 
+  async function handleBatchDemo() {
+    const center = queryPoint ?? { lat: 17.425, lng: 78.445 };
+    const riders = [
+      { id: 'Rider-A', lat: center.lat + 0.002, lng: center.lng - 0.002 },
+      { id: 'Rider-B', lat: center.lat - 0.001, lng: center.lng + 0.003 },
+      { id: 'Rider-C', lat: center.lat + 0.004, lng: center.lng + 0.001 },
+    ];
+    try {
+      const res = await batchMatchRiders({ riders, engine });
+      setBatchResult(res);
+      setMatchResult(null);
+      setExplainData(null);
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -330,6 +350,9 @@ export default function App() {
                 </div>
                 <button className="primary-btn" onClick={toggleSimulation}>
                   {simRunning ? 'Stop Live Sim' : 'Start Live Sim (O(1) moves)'}
+                </button>
+                <button className="small-btn" onClick={handleBatchDemo}>
+                  Batch Match 3 Simultaneous Riders
                 </button>
               </div>
             </div>
@@ -650,6 +673,25 @@ export default function App() {
               </div>
             )}
 
+            {batchResult && (
+              <div className="card">
+                <h2>Batch Match (No Double-Booking)</h2>
+                <div className="agree-badge ok">
+                  {batchResult.assignments.length} unique drivers assigned in {batchResult.takenUs} us
+                </div>
+                <ul className="driver-list">
+                  {batchResult.assignments.map((a) => (
+                    <li className="driver-item" key={a.riderId}>
+                      <span>
+                        <strong>{a.riderId}</strong> → {a.driverId}
+                      </span>
+                      <span>{Math.round(a.distM)} m</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
             {explainData?.steps?.length > 0 && (
               <div className="card">
                 <h2>Query Explainer (Ring {explainData.steps[explainStep].ring})</h2>
@@ -737,6 +779,7 @@ export default function App() {
             matchResult={matchResult}
             explainData={explainData}
             explainStep={explainStep}
+            batchResult={batchResult}
             onMapClick={(lat, lng) => runQuery(lat, lng)}
           />
         </div>

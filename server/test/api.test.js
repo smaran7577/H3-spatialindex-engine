@@ -119,6 +119,24 @@ describe('RideGrid Express + WebSocket API (M2)', () => {
     }
   });
 
+  it('POST /batch-match matches multiple riders without double-booking', async () => {
+    const { app } = createApp({ seedFile });
+    const res = await request(app)
+      .post('/batch-match')
+      .send({
+        engine: 'h3',
+        riders: [
+          { id: 'R1', lat: 17.425, lng: 78.445 },
+          { id: 'R2', lat: 17.4255, lng: 78.4455 },
+          { id: 'R3', lat: 17.426, lng: 78.446 },
+        ],
+      });
+    expect(res.status).toBe(200);
+    expect(res.body.assignments.length).toBe(3);
+    const driverIds = res.body.assignments.map((a) => a.driverId);
+    expect(new Set(driverIds).size).toBe(3);
+  });
+
   it('WS /stream pushes driver movement and match events', async () => {
     const { app, attachWebSocket } = createApp({ seedFile });
     const httpServer = http.createServer(app);

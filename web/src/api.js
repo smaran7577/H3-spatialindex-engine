@@ -96,3 +96,11 @@ export function startSimulation({ intervalMs = 250, fraction = 0.1 } = {}) {
 export function stopSimulation() {
   return requestJson('/sim/stop', { method: 'POST' });
 }
+
+export function batchMatchRiders({ riders, engine }) {
+  return requestJson('/batch-match', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ riders, engine }),
+  });
+}

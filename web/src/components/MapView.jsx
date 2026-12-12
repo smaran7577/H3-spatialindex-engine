@@ -22,6 +22,7 @@ export default function MapView({
   matchResult,
   explainData,
   explainStep,
+  batchResult,
   onMapClick,
 }) {
   const containerRef = useRef(null);
@@ -211,6 +212,43 @@ export default function MapView({
         .addTo(group);
     }
   }, [queryPoint, matchResult]);
+
+  // Render batch match assignments (distinct rider -> driver pairs)
+  useEffect(() => {
+    const group = layersRef.current.match;
+    if (!group || !batchResult?.assignments?.length) return;
+
+    for (const a of batchResult.assignments) {
+      if (a.driverLat == null || a.driverLng == null) continue;
+      L.polyline(
+        [
+          [a.riderLat, a.riderLng],
+          [a.driverLat, a.driverLng],
+        ],
+        { color: '#ec4899', weight: 2.5, dashArray: '5 4', opacity: 0.9 }
+      ).addTo(group);
+
+      L.circleMarker([a.riderLat, a.riderLng], {
+        radius: 7,
+        color: '#ffffff',
+        weight: 2,
+        fillColor: '#ec4899',
+        fillOpacity: 1,
+      })
+        .bindTooltip(`Rider ${a.riderId}`)
+        .addTo(group);
+
+      L.circleMarker([a.driverLat, a.driverLng], {
+        radius: 7,
+        color: '#ffffff',
+        weight: 2,
+        fillColor: '#22c55e',
+        fillOpacity: 1,
+      })
+        .bindTooltip(`${a.driverId} -> ${a.riderId} (${Math.round(a.distM)} m)`)
+        .addTo(group);
+    }
+  }, [batchResult]);
 
   return (
     <div className="map-wrap">

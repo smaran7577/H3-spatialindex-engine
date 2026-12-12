@@ -213,6 +213,20 @@ export function createApp(options = {}) {
     );
   });
 
+  app.post('/batch-match', (req, res) => {
+    const riders = req.body?.riders;
+    if (!Array.isArray(riders) || riders.length === 0) {
+      return res.status(400).json({ error: 'riders array is required' });
+    }
+    const engine = String(req.body?.engine ?? 'h3');
+    if (!['brute', 'square', 'h3'].includes(engine)) {
+      return res.status(400).json({ error: `Invalid engine: ${engine}` });
+    }
+    const maxRadiusM =
+      req.body?.maxRadiusM !== undefined ? Number(req.body.maxRadiusM) : 10000;
+    return res.json(state.batchMatchRiders({ riders, engine, maxRadiusM }));
+  });
+
   app.post('/seed', (req, res) => {
     const nRaw = req.query.n ?? req.body?.n ?? 5000;
     const layout = String(req.query.layout ?? req.body?.layout ?? 'uniform');
