@@ -5,3 +5,7 @@ coverage/
 *.log
 .env
 .env.*
+node_modules/
+dist/
+.env
+.DS_Store
