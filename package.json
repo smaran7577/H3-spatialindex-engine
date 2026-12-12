@@ -10,7 +10,8 @@
   ],
   "scripts": {
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "bench": "node packages/bench/src/run.js"
   },
   "devDependencies": {
     "vitest": "^3.0.0"

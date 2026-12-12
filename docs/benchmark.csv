@@ -1,0 +1,16 @@
+dataset,n,k,layout,engine,param,mean_us,median_us,p95_us,avg_points_measured,avg_cells_checked,avg_rings,speedup_vs_brute,latency_reduction_pct
+uniform_scaling,1000,5,uniform,BruteForce(Euclidean),-,176.44,167.81,243.58,1000,0,0,1,0
+uniform_scaling,1000,5,uniform,BruteForce(GreatCircle),-,179.95,175.1,235.29,1000,0,0,1,0
+uniform_scaling,1000,5,uniform,SquareGrid,1.4844km,5.67,5.63,7.63,22.93,9.24,2.06,31.12,96.79
+uniform_scaling,1000,5,uniform,H3Grid,res8,28.38,25.4,40.88,34.84,45.4,4.34,6.34,84.23
+uniform_scaling,5000,5,uniform,BruteForce(Euclidean),-,1054.7,1013.15,1228.08,5000,0,0,1,0
+uniform_scaling,5000,5,uniform,BruteForce(GreatCircle),-,1071.63,1041.27,1232.71,5000,0,0,1,0
+uniform_scaling,5000,5,uniform,SquareGrid,0.6638km,4.7,4.38,7.67,23.45,9.57,2.05,224.4,99.55
+uniform_scaling,5000,5,uniform,H3Grid,res8,34.79,31.98,61.29,85.7,21.7,3.15,30.8,96.75
+uniform_scaling,20000,5,uniform,BruteForce(Euclidean),-,5587.53,5183.88,6817.83,20000,0,0,1,0
+uniform_scaling,20000,5,uniform,BruteForce(GreatCircle),-,5431.98,4968.6,6941.96,20000,0,0,1,0
+uniform_scaling,20000,5,uniform,SquareGrid,0.3319km,10.11,9.56,17.75,23.85,9.65,2.04,552.67,99.82
+uniform_scaling,20000,5,uniform,H3Grid,res9,45.85,42.79,64.25,70.75,29.98,3.61,118.47,99.16
+layout_compare,20000,5,clustered,BruteForce(GreatCircle),-,5483.47,4951.42,6923.88,20000,0,0,1,0
+layout_compare,20000,5,clustered,SquareGrid,0.3319km,9.53,4.56,16.88,26.41,42.44,3.73,575.59,99.83
+layout_compare,20000,5,clustered,H3Grid,res9,54.45,33.87,126.92,70.17,88.09,5.79,100.71,99.01
