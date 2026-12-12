@@ -1,4 +1,5 @@
 export { BruteForce } from './bruteForce.js';
+export { SquareGrid, SquareGridCartesian } from './squareGrid.js';
 export {
   DEFAULT_BBOX,
   EARTH_RADIUS_M,
