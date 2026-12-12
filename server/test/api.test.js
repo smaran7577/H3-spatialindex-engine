@@ -104,6 +104,21 @@ describe('RideGrid Express + WebSocket API (M2)', () => {
     expect(res.body.steps.at(-1).stopped).toBe(true);
   });
 
+  it('GET /dispatch ranks available drivers within maxRadiusM by dispatch score', async () => {
+    const { app } = createApp({ seedFile });
+    const res = await request(app).get(
+      '/dispatch?lat=17.425&lng=78.445&k=5&available=true&maxRadiusM=4000&engine=h3'
+    );
+    expect(res.status).toBe(200);
+    expect(res.body.results.length).toBeGreaterThan(0);
+    expect(res.body.results[0]).toHaveProperty('score');
+    for (let i = 1; i < res.body.results.length; i += 1) {
+      expect(res.body.results[i].score).toBeGreaterThanOrEqual(res.body.results[i - 1].score);
+      expect(res.body.results[i].attrs.available).toBe(true);
+      expect(res.body.results[i].dist).toBeLessThanOrEqual(4000);
+    }
+  });
+
   it('WS /stream pushes driver movement and match events', async () => {
     const { app, attachWebSocket } = createApp({ seedFile });
     const httpServer = http.createServer(app);

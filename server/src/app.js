@@ -177,6 +177,42 @@ export function createApp(options = {}) {
     );
   });
 
+  app.get('/dispatch', (req, res) => {
+    const lat = Number(req.query.lat);
+    const lng = Number(req.query.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      return res.status(400).json({ error: 'numeric query params lat and lng are required' });
+    }
+
+    const k = req.query.k !== undefined ? Number(req.query.k) : 5;
+    const engine = String(req.query.engine ?? 'h3');
+    if (!['brute', 'square', 'h3'].includes(engine)) {
+      return res.status(400).json({ error: `Invalid engine: ${engine}` });
+    }
+
+    const type = req.query.type ? String(req.query.type) : undefined;
+    const available =
+      req.query.available !== undefined ? req.query.available === 'true' : true;
+    const maxRadiusM =
+      req.query.maxRadiusM !== undefined ? Number(req.query.maxRadiusM) : 5000;
+    const cellSize = req.query.cellSize !== undefined ? Number(req.query.cellSize) : undefined;
+    const resParam = req.query.res !== undefined ? Number(req.query.res) : undefined;
+
+    return res.json(
+      state.dispatchNearest({
+        lat,
+        lng,
+        k,
+        type,
+        available,
+        maxRadiusM,
+        engine,
+        cellSize,
+        res: resParam,
+      })
+    );
+  });
+
   app.post('/seed', (req, res) => {
     const nRaw = req.query.n ?? req.body?.n ?? 5000;
     const layout = String(req.query.layout ?? req.body?.layout ?? 'uniform');

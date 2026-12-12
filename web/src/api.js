@@ -34,6 +34,31 @@ export function queryNearest({ lat, lng, k, engine, type, available, cellSize, r
   return requestJson(`/nearest?${params.toString()}`);
 }
 
+export function queryDispatch({
+  lat,
+  lng,
+  k,
+  engine,
+  type,
+  available = true,
+  maxRadiusM = 5000,
+  cellSize,
+  res,
+}) {
+  const params = new URLSearchParams({
+    lat: String(lat),
+    lng: String(lng),
+    k: String(k),
+    engine,
+    available: String(available),
+    maxRadiusM: String(maxRadiusM),
+  });
+  if (type) params.set('type', type);
+  if (engine === 'square' && cellSize != null) params.set('cellSize', String(cellSize));
+  if (engine === 'h3' && res != null) params.set('res', String(res));
+  return requestJson(`/dispatch?${params.toString()}`);
+}
+
 export function explainNearest({ lat, lng, k, engine, type, cellSize, res }) {
   const params = new URLSearchParams({
     lat: String(lat),

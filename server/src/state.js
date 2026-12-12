@@ -6,6 +6,7 @@ import {
   SquareGrid,
   chooseH3Resolution,
   createProjector,
+  dispatchRank,
 } from '@ridegrid/engine';
 import { generateDrivers, stepDrivers } from '@ridegrid/sim';
 
@@ -242,6 +243,53 @@ export class RideGridState {
         takenUs: Number(bruteTakenUs.toFixed(2)),
         agree,
       },
+    };
+  }
+
+  /**
+   * Rank candidates using dispatch scoring (distance + rating/idle penalties) and filters.
+   */
+  dispatchNearest({
+    lat,
+    lng,
+    k = 5,
+    type,
+    available = true,
+    maxRadiusM = 5000,
+    engine = 'h3',
+    cellSize,
+    res,
+  }) {
+    if (engine === 'square' && cellSize !== undefined && cellSize !== this.cellSizeKm) {
+      this._rebuildSquare(cellSize);
+    }
+    if (engine === 'h3' && res !== undefined && res !== this.h3Res) {
+      this._rebuildH3(res);
+    }
+
+    const target =
+      engine === 'brute' ? this.bruteGc : engine === 'square' ? this.square : this.h3;
+
+    const t0 = process.hrtime.bigint();
+    const ranked = dispatchRank({
+      engine: target,
+      driverLookup: this.drivers,
+      lat,
+      lng,
+      k,
+      type,
+      available,
+      maxRadiusM,
+    });
+    const takenUs = Number(process.hrtime.bigint() - t0) / 1000;
+
+    return {
+      engine,
+      unit: 'm',
+      n: this.drivers.size,
+      results: ranked.results,
+      stats: ranked.stats,
+      takenUs: Number(takenUs.toFixed(2)),
     };
   }
 

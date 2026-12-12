@@ -4,6 +4,7 @@ import {
   explainNearest,
   fetchCells,
   fetchDrivers,
+  queryDispatch,
   queryNearest,
   seedDrivers,
   startSimulation,
@@ -28,6 +29,9 @@ export default function App() {
   const [engine, setEngine] = useState('h3');
   const [k, setK] = useState(5);
   const [vehicleType, setVehicleType] = useState('');
+  const [onlyAvailable, setOnlyAvailable] = useState(false);
+  const [useDispatchScore, setUseDispatchScore] = useState(false);
+  const [maxRadiusM, setMaxRadiusM] = useState(5000);
 
   // Manual vs Auto tuning parameters
   const [autoParam, setAutoParam] = useState(true);
@@ -123,6 +127,9 @@ export default function App() {
       const activeEngine = overrides.engine ?? engine;
       const activeK = overrides.k ?? k;
       const activeType = overrides.type ?? vehicleType;
+      const activeAvail = overrides.onlyAvailable ?? onlyAvailable;
+      const activeScore = overrides.useDispatchScore ?? useDispatchScore;
+      const activeRadius = overrides.maxRadiusM ?? maxRadiusM;
       const isAuto = overrides.autoParam ?? autoParam;
       const activeRes = overrides.h3Res ?? h3Res;
       const activeCell = overrides.cellSizeKm ?? cellSizeKm;
@@ -130,17 +137,33 @@ export default function App() {
       setQueryPoint({ lat, lng });
       setError(null);
       try {
-        const res = await queryNearest({
-          lat,
-          lng,
-          k: activeK,
-          engine: activeEngine,
-          type: activeType || undefined,
-          res: !isAuto && activeEngine === 'h3' ? activeRes : undefined,
-          cellSize: !isAuto && activeEngine === 'square' ? activeCell : undefined,
-        });
+        let res;
+        if (activeScore) {
+          res = await queryDispatch({
+            lat,
+            lng,
+            k: activeK,
+            engine: activeEngine,
+            type: activeType || undefined,
+            available: activeAvail,
+            maxRadiusM: activeRadius,
+            res: !isAuto && activeEngine === 'h3' ? activeRes : undefined,
+            cellSize: !isAuto && activeEngine === 'square' ? activeCell : undefined,
+          });
+        } else {
+          res = await queryNearest({
+            lat,
+            lng,
+            k: activeK,
+            engine: activeEngine,
+            type: activeType || undefined,
+            available: activeAvail ? true : undefined,
+            res: !isAuto && activeEngine === 'h3' ? activeRes : undefined,
+            cellSize: !isAuto && activeEngine === 'square' ? activeCell : undefined,
+          });
+        }
         setMatchResult(res);
-        setAutoParamsInfo(res.params);
+        if (res.params) setAutoParamsInfo(res.params);
         setExplainData(null);
         setExplainPlaying(false);
         if (!isAuto) {
@@ -151,7 +174,17 @@ export default function App() {
         setError(err.message);
       }
     },
-    [engine, k, vehicleType, autoParam, h3Res, cellSizeKm]
+    [
+      engine,
+      k,
+      vehicleType,
+      onlyAvailable,
+      useDispatchScore,
+      maxRadiusM,
+      autoParam,
+      h3Res,
+      cellSizeKm,
+    ]
   );
 
   async function handleExplain() {
@@ -364,6 +397,60 @@ export default function App() {
                 </div>
               </div>
 
+              <div className="control-row">
+                <label className="checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={onlyAvailable}
+                    onChange={(e) => {
+                      const val = e.target.checked;
+                      setOnlyAvailable(val);
+                      if (queryPoint) {
+                        runQuery(queryPoint.lat, queryPoint.lng, { onlyAvailable: val });
+                      }
+                    }}
+                  />
+                  Only available drivers
+                </label>
+                <label className="checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={useDispatchScore}
+                    onChange={(e) => {
+                      const val = e.target.checked;
+                      setUseDispatchScore(val);
+                      if (queryPoint) {
+                        runQuery(queryPoint.lat, queryPoint.lng, { useDispatchScore: val });
+                      }
+                    }}
+                  />
+                  Dispatch Score (rating + idle penalty)
+                </label>
+              </div>
+
+              {useDispatchScore && (
+                <div className="control-row">
+                  <div className="control-label">
+                    <span>Max Radius</span>
+                    <strong>{(maxRadiusM / 1000).toFixed(1)} km</strong>
+                  </div>
+                  <input
+                    type="range"
+                    min="500"
+                    max="10000"
+                    step="500"
+                    value={maxRadiusM}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      setMaxRadiusM(val);
+                      if (queryPoint) {
+                        runQuery(queryPoint.lat, queryPoint.lng, { maxRadiusM: val });
+                      }
+                    }}
+                  />
+                </div>
+              )}
+
               {engine !== 'brute' && (
                 <div className="control-row">
                   <div className="control-label">
@@ -449,11 +536,15 @@ export default function App() {
             {matchResult && (
               <div className="card">
                 <h2>Match Results</h2>
-                <div className={`agree-badge ${matchResult.brute.agree ? 'ok' : 'mismatch'}`}>
-                  {matchResult.brute.agree
-                    ? '✓ Agrees with BruteForce'
-                    : '✕ Differs from BruteForce'}
-                </div>
+                {matchResult.brute ? (
+                  <div className={`agree-badge ${matchResult.brute.agree ? 'ok' : 'mismatch'}`}>
+                    {matchResult.brute.agree
+                      ? '✓ Agrees with BruteForce'
+                      : '✕ Differs from BruteForce'}
+                  </div>
+                ) : (
+                  <div className="agree-badge ok">Dispatch Score Ranked</div>
+                )}
 
                 <div className="stat-grid">
                   <div className="stat-box">
@@ -462,7 +553,9 @@ export default function App() {
                   </div>
                   <div className="stat-box">
                     <div className="label">Brute Latency</div>
-                    <div className="value">{matchResult.brute.takenUs} us</div>
+                    <div className="value">
+                      {matchResult.brute ? `${matchResult.brute.takenUs} us` : '—'}
+                    </div>
                   </div>
                   <div className="stat-box">
                     <div className="label">Points Measured</div>
@@ -482,14 +575,72 @@ export default function App() {
                   {matchResult.results.map((r, idx) => (
                     <li className="driver-item" key={r.id}>
                       <span>
-                        #{idx + 1} <strong>{r.id}</strong> ({r.attrs?.type})
+                        #{idx + 1} <strong>{r.id}</strong> ({r.attrs?.type}
+                        {r.attrs?.rating != null ? `, ★${r.attrs.rating}` : ''})
                       </span>
-                      <span>{formatDist(r.dist, matchResult.unit)}</span>
+                      <span>
+                        {formatDist(r.dist, matchResult.unit)}
+                        {r.score != null ? ` · S:${Math.round(r.score)}` : ''}
+                      </span>
                     </li>
                   ))}
                 </ul>
 
-                {engine !== 'brute' && (
+                <div className="control-row">
+                <label className="checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={onlyAvailable}
+                    onChange={(e) => {
+                      const val = e.target.checked;
+                      setOnlyAvailable(val);
+                      if (queryPoint) {
+                        runQuery(queryPoint.lat, queryPoint.lng, { onlyAvailable: val });
+                      }
+                    }}
+                  />
+                  Only available drivers
+                </label>
+                <label className="checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={useDispatchScore}
+                    onChange={(e) => {
+                      const val = e.target.checked;
+                      setUseDispatchScore(val);
+                      if (queryPoint) {
+                        runQuery(queryPoint.lat, queryPoint.lng, { useDispatchScore: val });
+                      }
+                    }}
+                  />
+                  Dispatch Score (rating + idle penalty)
+                </label>
+              </div>
+
+              {useDispatchScore && (
+                <div className="control-row">
+                  <div className="control-label">
+                    <span>Max Radius</span>
+                    <strong>{(maxRadiusM / 1000).toFixed(1)} km</strong>
+                  </div>
+                  <input
+                    type="range"
+                    min="500"
+                    max="10000"
+                    step="500"
+                    value={maxRadiusM}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      setMaxRadiusM(val);
+                      if (queryPoint) {
+                        runQuery(queryPoint.lat, queryPoint.lng, { maxRadiusM: val });
+                      }
+                    }}
+                  />
+                </div>
+              )}
+
+              {engine !== 'brute' && (
                   <div style={{ marginTop: 10 }}>
                     <button className="primary-btn" style={{ width: '100%' }} onClick={handleExplain}>
                       Animate Ring Expansion
