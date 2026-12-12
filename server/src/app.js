@@ -1,0 +1,213 @@
+import cors from 'cors';
+import express from 'express';
+import { WebSocketServer } from 'ws';
+import { runSizeBenchmarks } from '@ridegrid/bench';
+import { RideGridState } from './state.js';
+
+/**
+ * Create the RideGrid Express application and an optional WebSocket broadcaster.
+ * @param {object} [options]
+ * @param {RideGridState} [options.state]
+ * @param {string} [options.seedFile] Path to JSON seed file loaded if provided
+ */
+export function createApp(options = {}) {
+  const state = options.state ?? new RideGridState();
+  if (options.seedFile) {
+    state.loadFromJsonFile(options.seedFile);
+  }
+
+  const app = express();
+  app.use(cors());
+  app.use(express.json());
+
+  /** @type {Set<import('ws').WebSocket>} */
+  const wsClients = new Set();
+
+  function broadcast(event) {
+    if (wsClients.size === 0) return;
+    const payload = JSON.stringify(event);
+    for (const client of wsClients) {
+      if (client.readyState === 1) {
+        client.send(payload);
+      }
+    }
+  }
+
+  app.get('/health', (_req, res) => {
+    res.json({ ok: true, n: state.drivers.size, layout: state.layout });
+  });
+
+  app.get('/drivers', (req, res) => {
+    const limit = Number(req.query.limit ?? 20000);
+    res.json({
+      n: state.drivers.size,
+      layout: state.layout,
+      bbox: state.bbox,
+      params: { cellSizeKm: state.cellSizeKm, h3Res: state.h3Res },
+      drivers: state.listDrivers(Number.isFinite(limit) ? limit : 20000),
+    });
+  });
+
+  app.post('/drivers', (req, res) => {
+    const { id, lat, lng, type = 'bike', available = true, rating } = req.body ?? {};
+    if (!id || !Number.isFinite(Number(lat)) || !Number.isFinite(Number(lng))) {
+      return res.status(400).json({ error: 'id, numeric lat, and numeric lng are required' });
+    }
+
+    const driver = state.upsertDriver({
+      id: String(id),
+      lat: Number(lat),
+      lng: Number(lng),
+      type,
+      available: Boolean(available),
+      rating: rating !== undefined ? Number(rating) : 4.7,
+    });
+    broadcast({ type: 'driver_upsert', driver });
+    return res.status(201).json({ ok: true, driver });
+  });
+
+  app.put('/drivers/:id/location', (req, res) => {
+    const { id } = req.params;
+    const lat = Number(req.body?.lat);
+    const lng = Number(req.body?.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      return res.status(400).json({ error: 'numeric lat and lng are required' });
+    }
+
+    const updated = state.moveDriver(id, lat, lng);
+    if (!updated) {
+      return res.status(404).json({ error: `Driver ${id} not found` });
+    }
+
+    broadcast({ type: 'driver_move', id, lat, lng });
+    return res.json({ ok: true, id, lat, lng });
+  });
+
+  app.get('/nearest', (req, res) => {
+    const lat = Number(req.query.lat);
+    const lng = Number(req.query.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      return res.status(400).json({ error: 'numeric query params lat and lng are required' });
+    }
+
+    const k = req.query.k !== undefined ? Number(req.query.k) : 5;
+    const engine = String(req.query.engine ?? 'h3');
+    if (!['brute', 'square', 'h3'].includes(engine)) {
+      return res.status(400).json({ error: `Invalid engine: ${engine}` });
+    }
+
+    const type = req.query.type ? String(req.query.type) : undefined;
+    const available =
+      req.query.available !== undefined ? req.query.available === 'true' : undefined;
+    const cellSize =
+      req.query.cellSize !== undefined ? Number(req.query.cellSize) : undefined;
+    const resParam = req.query.res !== undefined ? Number(req.query.res) : undefined;
+
+    if (cellSize !== undefined && !(cellSize > 0)) {
+      return res.status(400).json({ error: 'cellSize must be positive' });
+    }
+    if (resParam !== undefined && (!Number.isInteger(resParam) || resParam < 0 || resParam > 15)) {
+      return res.status(400).json({ error: 'res must be an integer in [0, 15]' });
+    }
+
+    const response = state.queryNearest({
+      lat,
+      lng,
+      k,
+      type,
+      available,
+      engine,
+      cellSize,
+      res: resParam,
+    });
+
+    broadcast({
+      type: 'match',
+      query: { lat, lng, k, engine, type },
+      results: response.results,
+      stats: response.stats,
+      takenUs: response.takenUs,
+    });
+
+    return res.json(response);
+  });
+
+  app.post('/seed', (req, res) => {
+    const nRaw = req.query.n ?? req.body?.n ?? 5000;
+    const layout = String(req.query.layout ?? req.body?.layout ?? 'uniform');
+    const n = Number(nRaw);
+
+    if (!Number.isInteger(n) || n < 0 || n > 100000) {
+      return res.status(400).json({ error: 'n must be an integer in [0, 100000]' });
+    }
+    if (!['uniform', 'clustered'].includes(layout)) {
+      return res.status(400).json({ error: 'layout must be uniform or clustered' });
+    }
+
+    const summary = state.seed({ n, layout });
+    broadcast({ type: 'seed', ...summary });
+    return res.json({ ok: true, ...summary });
+  });
+
+  app.get('/bench', (req, res) => {
+    const rawSizes = String(req.query.sizes ?? '1000,5000,20000');
+    const sizes = rawSizes
+      .split(',')
+      .map((s) => Number(s.trim()))
+      .filter((n) => Number.isInteger(n) && n > 0 && n <= 50000);
+
+    if (sizes.length === 0) {
+      return res.status(400).json({ error: 'sizes must contain positive integers <= 50000' });
+    }
+
+    const queriesCount = Math.min(500, Math.max(20, Number(req.query.queries ?? 200)));
+    const k = Math.min(50, Math.max(1, Number(req.query.k ?? 5)));
+    const layout = req.query.layout === 'clustered' ? 'clustered' : 'uniform';
+
+    const results = runSizeBenchmarks({
+      sizes,
+      queriesCount,
+      k,
+      layout,
+      bbox: state.bbox,
+      verifyParity: true,
+    });
+
+    return res.json({ sizes, k, layout, queriesCount, results });
+  });
+
+  app.get('/cells', (req, res) => {
+    const engine = String(req.query.engine ?? 'h3');
+    if (engine !== 'h3' && engine !== 'square') {
+      return res.status(400).json({ error: 'engine must be h3 or square' });
+    }
+    return res.json({
+      engine,
+      params: { cellSizeKm: state.cellSizeKm, h3Res: state.h3Res },
+      cells: state.getCells(engine),
+    });
+  });
+
+  /**
+   * Attach WebSocket server on `/stream` to an existing Node HTTP server.
+   */
+  function attachWebSocket(httpServer) {
+    const wss = new WebSocketServer({ server: httpServer, path: '/stream' });
+    wss.on('connection', (ws) => {
+      wsClients.add(ws);
+      ws.send(
+        JSON.stringify({
+          type: 'connected',
+          n: state.drivers.size,
+          layout: state.layout,
+        })
+      );
+      ws.on('close', () => {
+        wsClients.delete(ws);
+      });
+    });
+    return wss;
+  }
+
+  return { app, state, broadcast, attachWebSocket };
+}

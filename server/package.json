@@ -2,5 +2,20 @@
   "name": "@ridegrid/server",
   "version": "0.1.0",
   "private": true,
-  "type": "module"
+  "type": "module",
+  "main": "./src/app.js",
+  "scripts": {
+    "start": "node src/index.js"
+  },
+  "dependencies": {
+    "@ridegrid/bench": "*",
+    "@ridegrid/engine": "*",
+    "@ridegrid/sim": "*",
+    "cors": "^2.8.5",
+    "express": "^4.21.2",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "supertest": "^7.0.0"
+  }
 }
