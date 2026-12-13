@@ -565,3 +565,154 @@ npm run dev --workspace=@ridegrid/web
 4. **Straight-Line Background Movement:** Background simulated drivers move in straight lines between pickup and drop-off rather than snapping to NYC streets. *Next step:* precompute a local road-network graph (e.g., OSMnx / Contraction Hierarchies) for offline street routing.
 5. **Coarse NYC Land Mask:** `NYC_LAND_POLYGONS` uses 3 coarse polygons (Manhattan, Brooklyn/Queens, South Bronx), so small parks/canals or Staten Island are approximated. *Next step:* use a higher-resolution GeoJSON borough mask.
 6. **Two Separate State Holders in Server:** `server/src/app.js` maintains both `RideGridState` (used by `/nearest`, `/explain`, `/dispatch`, `/batch-match`) and `TripSimulation` (used by `/sim/*` and `/rider/request`), synchronized on `/sim/config` and `/seed` via `syncStateFromSim()`. *Next step:* unify them into a single engine-backed state store.
+
+---
+
+## 13. Interview Preparation
+
+### Algorithms & Stop Rule
+1. **Why isn't finding $k$ drivers in ring `0` enough to stop searching?**  
+   If the rider sits near a cell edge, a driver inside the same cell can still be farther away than an unseen driver just across the cell boundary. In `SquareGridCartesian.knn()` (`packages/engine/src/squareGrid.js`), we must expand until `kthDist <= safe`.
+2. **Walk through your SquareGrid `safe` formula.**  
+   `safe = Math.min(x - (cx - r)*cs, (cx + r + 1)*cs - x, y - (cy - r)*cs, (cy + r + 1)*cs - y)`. It is the minimum perpendicular distance from `(x, y)` to the outer boundary of the searched $(2r+1) \times (2r+1)$ block. Any unsearched driver lies outside that block, so its distance is at least `safe`.
+3. **Why did you use an integer key `cellX * G + cellY` instead of string keys like `` `${cellX},${cellY}` ``?**  
+   String keys allocate and hash a new string on every cell lookup inside hot `knn` loops. With `G = Math.max(gridWidth, gridHeight)`, `cellX * G + cellY` is collision-free for all in-bounds cells and uses fast integer hashing.
+4. **How do you traverse ring `r` without scanning the interior cells again?**  
+   In `SquareGridCartesian.knn()` (`packages/engine/src/squareGrid.js`), we loop only the 4 perimeter edges: top/bottom rows `cx - r .. cx + r` and left/right columns `cy - r + 1 .. cy + r - 1` (excluding corners so no cell is scanned twice), clamped to `[0, gridWidth - 1]` and `[0, gridHeight - 1]`.
+5. **Why does `BruteForce` exist in production code if it's slow?**  
+   It is our ground-truth oracle: fuzz tests verify 0 mismatches against it, `GET /nearest` returns `brute.agree`, and `TripSimulation` audits 1 in 10 matches against `BruteForce`.
+
+### Complexity
+6. **What is the time complexity of `insert`, `move`, `remove`, and `setAttrs` in `SquareGrid` and `H3Grid`?**  
+   All four are $O(1)$ average because they do a single coordinate-to-cell hash (`Math.floor` or `latLngToCell`) and $O(1)$ `Map`/`Set` updates. `move()` only touches cell `Set`s when a driver crosses a cell boundary.
+7. **What is the time complexity of `knn` and when does it degrade?**  
+   $O(m \log m)$ where $m$ is the number of drivers scanned before `kthDist <= safe`. Under uniform density (~2.5 drivers/cell) and small $k$, $m = O(k)$ so `knn` is $O(1)$ expected. It degrades toward $O(n \log n)$ if all drivers cluster in one cell or a rare `filter` forces scanning the whole map.
+8. **What is the space complexity of your indexes?**  
+   $O(n + C)$ where $n$ is the number of drivers and $C \le n$ is the number of populated cells (empty cells are pruned in `_removeFromCell`).
+
+### H3 & Hotspot Refinement
+9. **Why use Uber H3 hexagons instead of squares?**  
+   Squares have two neighbor distances (1x orthogonal, $\sqrt{2}$x diagonal), whereas hexagons have 6 equidistant neighbors, reducing directional bias and giving clean hierarchical IDs for supply/demand heatmaps.
+10. **How does your H3 resolution autotuner (`chooseH3Resolution`) work?**  
+    In `packages/engine/src/h3Grid.js`, it computes `wantedAreaKm2 = (cityAreaKm2 * 2.5) / n` and picks the resolution `0..15` whose `getHexagonAreaAvg(res, UNITS.km2)` is closest, targeting ~2.5 drivers per hexagon.
+11. **Why is the H3 stop rule `safe(r) = 1.2 * (r - 1) * e` instead of `1.5 * r * e`?**  
+    H3 hexagons on a sphere are not perfectly regular (~±20% edge-length variation). Using conservative bounds $e_{\min} = 0.8e$ and $e_{\max} = 1.2e$ gives `1.5*(r+1)*0.8e - 2*1.2e = 1.2*(r-1)*e`, which we confirmed with 0 mismatches across 1,500+ fuzz trials.
+12. **How do you handle H3 pentagons?**  
+    There are 12 pentagons at every H3 resolution where `gridRingUnsafe(origin, r)` throws. `_ringCells()` (`packages/engine/src/h3Grid.js`) catches that error and falls back to `gridDisk(origin, r)` minus `gridDisk(origin, r - 1)`.
+13. **Tricky Follow-up — What breaks with clustered data, and how did you fix it?**  
+    In hotspots like Times Square, one H3 cell can hold hundreds of drivers, turning cell scans into mini brute-force scans. At `T = 64` drivers (`hotspotThreshold`), `_maybeRefineCell` indexes that cell's drivers at `res + 1`. Crucially, because H3 aperture-7 child hexagons overlap parent boundaries, we store sub-buckets **inside** `this.refinedCells.get(coarseCell)` so no boundary-lobe driver is missed, and prune distant child hexes in `scanRefinedCell` using `centerDist - 1.4 * childEdgeLengthM`.
+
+### Benchmarking & Performance
+14. **Tricky Follow-up — Why does `SquareGrid` beat `H3Grid` in your benchmark (`15.23 us` vs `43.72 us` at 20k)?**  
+    `SquareGrid` uses simple `Math.floor` + `Math.hypot` over `8.88` cells (`29.08` points), while `H3Grid` runs spherical `latLngToCell` / `gridRingUnsafe` bit-packing and trigonometric `greatCircleDistance` over `22.15` cells (`87.97` points) because its conservative `1.2*(r-1)*e` stop rule checks ~1 extra ring.
+15. **How did you make sure your benchmark timings weren't skewed by cold JIT or unfair baselines?**  
+    `benchmarkSize()` (`packages/bench/src/index.js`) runs `warmupCount = 40` warm-up queries before timing `200` queries with `process.hrtime.bigint()`, compares `SquareGrid` to Euclidean `BruteForce` and `H3Grid` to great-circle `BruteForce`, and runs `assertExactParity` before timing.
+
+### System Design & Redis
+16. **Tricky Follow-up — Why not put the matching hot path in Redis GEO (`GEOSEARCH`)?**  
+    Every Redis query pays a TCP network round-trip, whereas `SquareGrid`/`H3Grid` run in-process in `15–44 us`. We keep Redis out of the hot path and use it only for OSRM route caching, batched snapshot persistence, pub/sub WS fan-out, and `RedisGeoEngine` benchmarking.
+17. **When *would* Redis GEO be the right choice?**  
+    When multiple stateless API servers must share one mutable spatial index without maintaining custom spatial code or in-memory state sync.
+18. **Tricky Follow-up — How would you scale RideGrid to 10+ API servers and 1 million drivers?**  
+    Partition drivers by city or coarse H3 parent cell (e.g. res 4–5) across stateful matcher shards, keep each shard's index in-process, and use Redis pub/sub (or Kafka) to fan out location updates and WebSocket events to stateless gateway servers.
+19. **Why do you batch Redis state persistence once per second with `pipeline()` instead of writing on every `move()`?**  
+    Writing per driver per tick at 20,000 drivers would issue thousands of Redis commands/sec. `saveSimulationSnapshot` (`server/src/redis.js`) sends one `pipeline()` per second with a 1-hour TTL.
+20. **How does `batchMatch` prevent double-booking?**  
+    In `packages/engine/src/dispatch.js`, it collects candidate `(riderId, driverId, distM)` edges for all simultaneous riders, sorts by `distM` ascending, and greedily assigns while tracking `matchedRiders` and `claimedDrivers` `Set`s.
+
+### Simulation, Frontend, Testing & Deployment
+21. **How does the NYC land mask work without a heavy GIS library?**  
+    `NYC_LAND_POLYGONS` in `packages/sim/src/cities.js` defines 3 coarse polygons (Manhattan, Brooklyn/Queens, South Bronx), and `isPointOnLand` uses ray-casting point-in-polygon to reject Hudson/East River/Harbor points.
+22. **How do you render 20,000 moving drivers smoothly in the browser?**  
+    `MapView.jsx` uses Leaflet's `L.canvas()` renderer (one `<canvas>` instead of 20,000 DOM nodes) and a `requestAnimationFrame` loop (`stepAnim`) that interpolates `circleMarker` coordinates between 500ms server ticks.
+23. **How does Rider View handle OSRM failures or rate limits?**  
+    `getRoutePolyline()` (`server/src/osrm.js`) checks `RouteCache` first, calls OSRM with a `3000` ms `AbortController` timeout, and falls back to a 2-point straight line if OSRM fails. Background simulated drivers never call OSRM.
+24. **Tricky Follow-up — How did you verify correctness across all edge cases?**  
+    We wrote PDF example & naive-stop regression tests (`squareGrid.test.js`), 3,000 `SquareGrid` fuzz trials, 1,500 `H3Grid` fuzz trials (including pentagons), 800 clustered hotspot fuzz trials, interleaved `move`/`remove`/`filter` tests, and a 1-in-10 runtime `BruteForce` audit inside `TripSimulation`.
+25. **What breaks on free-tier Render/Vercel deployment if misconfigured?**  
+    Using `ws://` instead of `wss://` in `VITE_WS_URL` gets blocked as mixed content on HTTPS Vercel; also Render free tier sleeps after ~15 min inactivity, losing in-memory simulation state unless `REDIS_URL` is configured for `POST /sim/restore`.
+26. **If you had 2 more weeks, what would you change?**  
+    Unify `RideGridState` and `TripSimulation` into one shared state holder in `server/`, move `RedisGeoEngine.attrsMap` into a Redis Hash, and add an offline street-graph router for background drivers.
+
+---
+
+## 14. Presentation Guide
+
+### 5-Minute Talk Outline
+- **0:00 – 0:50 | Problem & Baseline:** Why nearest-driver dispatch matters and why `BruteForce` ($O(n \log n)$) wastes CPU at $n = 20{,}000$.
+- **0:50 – 2:00 | SquareGrid & Stop Rule:** Integer cell hashing ($O(1)$ updates), perimeter ring expansion, and why `kthDist <= safe` is required (using the PDF Exercise).
+- **2:00 – 3:10 | H3Grid, Autotuner & Hotspot Fix:** Hexagonal symmetry, ~2.5 drivers/cell autotuner, `1.2*(r-1)*e` stop rule, and $T = 64$ hotspot refinement (`3.05x` faster on clustered data).
+- **3:10 – 4:10 | NYC Simulation, Redis & Architecture:** Why matching stays in-process while Redis handles route cache, snapshots, and pub/sub; Rider View OSRM routing.
+- **4:10 – 5:00 | Benchmarks, Testing & Q&A:** `365.31x` (SquareGrid) and `123.78x` (H3Grid) speedups at 20k, 57 passing tests (5,300+ fuzz trials with 0 mismatches).
+
+### 3-Minute Live-Demo Script
+1. **Start:** Open `http://localhost:5173` (NYC Ops Map, `1,000` drivers). Switch to `20k` + `Brute`, click Manhattan $\to$ point out `20000 / 20000` points measured.
+2. **Explainer:** Switch to `Square` or `H3`, click the same spot, click **Animate Ring Expansion** $\to$ show dashed green $k$-th circle vs purple safe boundary and `✓ Agrees with BruteForce`.
+3. **Live Sim & Surge:** Click **Start Sim**, set speed `5x`, enable **Supply Heatmap** + **Demand Layer**, click **Surge (Times Sq)** $\to$ watch `IDLE` (grey) $\to$ `TO_PICKUP` (amber) $\to$ `ON_TRIP` (green).
+4. **Rider View:** Switch to **Rider View**, click **Quick Demo Ride** (or tap pickup & drop-off) $\to$ show `🏍️`/`🚕` moving along the OSRM route with live ETA in miles.
+5. **Graphs & Benchmarks:** Open **Live Graphs** (latency & wait histogram) and **Benchmarks** (1k/5k/20k bar chart).
+
+### Team of 3 Split & Personal Ownership Answer
+- **Student 1 (Engines & Benchmarks):** `packages/engine` (`SquareGrid`, `H3Grid`, hotspot refinement, `dispatch.js`) + `packages/bench` + fuzz tests.
+- **Student 2 (Simulation, Redis & Backend):** `packages/sim` (NYC config, land mask, `TripSimulation`) + `server/` (Express, WS `/stream`, `redis.js`, `osrm.js`, `api.test.js`).
+- **Student 3 (Frontend & Visualization):** `web/` (`MapView.jsx` canvas + rAF interpolation, `App.jsx` Ops/Rider views, `LiveMetricsCharts.jsx`, `BenchmarkPage.jsx`, deployment).
+- **One-paragraph "What did YOU personally build and understand?" template:**  
+  *"I owned the spatial indexing core and verification pipeline in `packages/engine`. I implemented the ring-by-ring expansion and geometric stop rule (`kthDist <= safe`) in `SquareGrid` and `H3Grid`, built the area-based H3 resolution autotuner and $T = 64$ hotspot refinement with aperture-7 sub-bucket pruning, and wrote over 5,000 randomized fuzz trials against `BruteForce` to prove 0 mismatches before integrating the engine into our NYC Express/WebSocket server and benchmarking a 123x–365x speedup at 20,000 drivers."*
+
+---
+
+## 15. Glossary
+
+- **$k$-NN ($k$-Nearest Neighbors):** Finding the $k$ closest points to a query location.
+- **Spatial Index:** A data structure that organizes coordinates so queries inspect only nearby regions instead of all $n$ points.
+- **Ring Expansion:** Visiting grid cells outward layer by layer (`r = 0, 1, 2, ...`) around the query cell.
+- **Stop Rule / Safe Radius (`safe`):** A proven lower bound on the distance to any unsearched cell; search stops once `kthDist <= safe`.
+- **H3 Cell & Resolution:** Uber's hierarchical hexagonal grid (`0` = coarsest, `15` = finest); each resolution subdivides area by ~7x (**Aperture-7**).
+- **Pentagon Distortion:** The 12 pentagonal cells per H3 resolution on an icosahedron where `gridRingUnsafe` fails and `gridDisk` fallback is used.
+- **Geohash:** Encoding `(lat, lng)` into a 1D bit-interleaved integer (used internally by Redis GEO's 52-bit sorted set).
+- **Haversine / Great-Circle Distance:** Shortest surface distance between two points on a sphere (`greatCircleDistance`).
+- **Tangent-Plane Projection:** Mapping local `(lat, lng)` to planar `(x, y)` km around a city origin (`createProjector`).
+- **Poisson Process:** Statistical model for independent random event arrivals at an average rate ($\lambda$).
+- **LRU Cache:** Least-Recently-Used cache evicting the oldest unaccessed entry when full (`RouteCache`).
+- **Pub/Sub:** Publish/Subscribe messaging (`REDIS_CHANNELS`) decoupling event producers from multiple WebSocket servers.
+- **WebSocket:** Persistent full-duplex TCP connection (`/stream`) for pushing live server ticks to the browser.
+- **`requestAnimationFrame` & Canvas Renderer:** Browser 60fps animation callback paired with Leaflet's `L.canvas()` to draw 20,000 markers smoothly.
+
+---
+
+## 16. File Map (Top 20 Files)
+
+| # | Path | Purpose | Main Classes / Functions |
+| :--- | :--- | :--- | :--- |
+| 1 | `packages/engine/src/geo.js` | Planar & spherical distance + projection | `greatCircleDistance`, `euclideanDistance`, `createProjector`, `DEFAULT_BBOX` |
+| 2 | `packages/engine/src/bruteForce.js` | $O(n \log n)$ oracle & baseline | `BruteForce` (`insert`, `remove`, `move`, `setAttrs`, `knn`) |
+| 3 | `packages/engine/src/squareGrid.js` | Square grid + Cartesian core + explainer | `SquareGridCartesian`, `SquareGrid` (`knn`, `explain`) |
+| 4 | `packages/engine/src/h3Grid.js` | H3 hex grid, autotuner, hotspot refinement | `chooseH3Resolution`, `H3Grid` (`knn`, `explain`, `_maybeRefineCell`) |
+| 5 | `packages/engine/src/dispatch.js` | Operational scoring & multi-rider matching | `scoreDispatchCandidate`, `dispatchRank`, `batchMatch` |
+| 6 | `packages/engine/src/redisGeo.js` | Redis GEO benchmark comparison engine | `RedisGeoEngine` (`insertBatch`, `knn`) |
+| 7 | `packages/sim/src/cities.js` | NYC & Hyderabad configs + land mask | `CITIES`, `DEFAULT_CITY_ID`, `getCity`, `isPointOnLand` |
+| 8 | `packages/sim/src/index.js` | Driver/query generators & random walk | `createRng`, `sampleCityPoint`, `generateDrivers`, `stepDrivers` |
+| 9 | `packages/sim/src/simulation.js` | Tick-based ride lifecycle simulator | `TripSimulation` (`step`, `createRequest`, `getSnapshot`, `restoreSnapshot`) |
+| 10 | `packages/bench/src/index.js` | Benchmark & sweep primitives | `benchmarkSize`, `runSizeBenchmarks`, `runParameterSweeps`, `runMoveThroughput`, `runHotspotBenchmark`, `benchmarkRedisGeo` |
+| 11 | `packages/bench/src/run.js` | CLI benchmark runner (`npm run bench`) | Writes `docs/benchmark.json` & `docs/benchmark.csv` |
+| 12 | `server/src/state.js` | In-memory query state for REST endpoints | `RideGridState` (`queryNearest`, `explainNearest`, `dispatchNearest`, `batchMatchRiders`) |
+| 13 | `server/src/redis.js` | Optional ioredis client, cache, snapshots, pub/sub | `createRedisClient`, `RouteCache`, `saveSimulationSnapshot`, `loadSimulationSnapshot`, `createPubSubHub` |
+| 14 | `server/src/osrm.js` | OSRM route fetcher with cache & fallback | `getRoutePolyline` |
+| 15 | `server/src/app.js` | Express routes, sim loop & WS `/stream` | `createApp` |
+| 16 | `web/src/api.js` | Frontend REST & WS URL helpers | `queryNearest`, `explainNearest`, `submitRiderRequest`, `runBenchmark`, `TILE_URL` |
+| 17 | `web/src/App.jsx` | Root UI (Ops, Rider, Graphs, Benchmarks) | `App` |
+| 18 | `web/src/components/MapView.jsx` | Leaflet canvas map & rAF interpolation | `MapView` |
+| 19 | `web/src/components/LiveMetricsCharts.jsx` | 60-second rolling Chart.js dashboard | `LiveMetricsCharts` |
+| 20 | `web/src/components/BenchmarkPage.jsx` | UI benchmark runner & bar chart | `BenchmarkPage` |
+
+---
+
+## 17. Verification Notes
+
+- **Verified Commands:**
+  - `npm --prefix ridegrid test`: `16` test files passed, `57` tests passed, `2` skipped (`59` total) in `5.73s`.
+  - All benchmark numbers in Section 8 and throughout this guide were read directly from `docs/benchmark.json` (`generatedAt: "2026-12-13T10:36:13.362Z"`).
+- **`README.md` Comparison:** All numbers in `README.md` (`181.93 / 4.73 / 33.01 us`, `1065.88 / 4.99 / 28.24 us`, `5411.72 / 15.23 / 43.72 us`, `365.31x`, `123.78x`, `11,189,385` and `1,282,973 moves/sec`, `492.51 -> 161.55 us`, `3.05x`, `79.42%`) match `docs/benchmark.json` and `docs/benchmark.csv`.
+- **Items Marked `NOT FOUND IN CODE` / `null`:**
+  - `redisGeo` timing rows in `docs/benchmark.json` are `null` because no Redis server was running locally when `npm run bench` executed.
+  - Authentication, roles, and persistent database storage are `NOT FOUND IN CODE` (intentionally omitted per project scope).
