@@ -2,6 +2,12 @@
 
 **RideGrid** is an in-memory spatial indexing engine and live New York City ride-hailing dispatch simulator. Given $n$ moving drivers and a rider's GPS query, it finds the $k$ nearest matching drivers **without scanning all $n$**, comparing **BruteForce**, **SquareGrid**, **Uber H3 (`h3-js` v4)**, and **Redis GEO** behind a unified engine interface.
 
+## Documentation
+
+- **[Project Guide (`docs/PROJECT_GUIDE.md`)](docs/PROJECT_GUIDE.md)** — Complete architecture, algorithm proofs & worked examples, NYC simulation, REST/WebSocket API reference, benchmarks, testing, deployment, 26 interview Q&As, and presentation guide.
+- **[Architecture Diagrams (`docs/ARCHITECTURE_DIAGRAMS.md`)](docs/ARCHITECTURE_DIAGRAMS.md)** — Slide-ready Mermaid diagrams for system architecture, request flows, and state machines.
+- **[3-Minute Demo Script (`docs/DEMO.md`)](docs/DEMO.md)** — Live walkthrough cues for presenting RideGrid.
+
 ---
 
 ## Key Capabilities
