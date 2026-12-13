@@ -5,6 +5,7 @@
   "type": "module",
   "main": "./src/index.js",
   "dependencies": {
-    "h3-js": "^4.5.0"
+    "h3-js": "^4.5.0",
+    "ioredis": "^6.1.1"
   }
 }
