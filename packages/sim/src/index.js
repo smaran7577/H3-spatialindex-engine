@@ -1,7 +1,8 @@
 import { DEFAULT_BBOX } from '@ridegrid/engine';
 import { CITIES, DEFAULT_CITY_ID, getCity, isPointOnLand } from './cities.js';
+import { DRIVER_STATES, REQUEST_STATES, TripSimulation } from './simulation.js';
 
-export { CITIES, DEFAULT_CITY_ID, getCity, isPointOnLand };
+export { CITIES, DEFAULT_CITY_ID, DRIVER_STATES, REQUEST_STATES, TripSimulation, getCity, isPointOnLand };
 
 const VEHICLE_TYPES = ['bike', 'auto', 'cab'];
 

@@ -89,6 +89,19 @@ export class BruteForce {
   }
 
   /**
+   * Update an existing driver's attributes in O(1).
+   * @param {string} id
+   * @param {object} attrs
+   * @returns {boolean}
+   */
+  setAttrs(id, attrs) {
+    const driver = this.drivers.get(id);
+    if (!driver) return false;
+    driver.attrs = { ...driver.attrs, ...attrs };
+    return true;
+  }
+
+  /**
    * Measure distance between a query point and a stored driver using the configured metric.
    * @private
    */

@@ -160,6 +160,19 @@ export class SquareGridCartesian {
   }
 
   /**
+   * Update an existing driver's attributes in O(1).
+   * @param {string} id
+   * @param {object} attrs
+   * @returns {boolean}
+   */
+  setAttrs(id, attrs) {
+    const driver = this.drivers.get(id);
+    if (!driver) return false;
+    driver.attrs = { ...driver.attrs, ...attrs };
+    return true;
+  }
+
+  /**
    * Find the k nearest drivers to Cartesian point (x, y) via ring expansion.
    * Time complexity: O(m log m) where m is the number of drivers in the rings
    * visited before the safe-radius stop rule triggers (O(1) per cell for
@@ -431,6 +444,13 @@ export class SquareGrid {
   move(id, lat, lng) {
     const { x, y } = this.projector.project(lat, lng);
     return this.core.move(id, x, y);
+  }
+
+  /**
+   * Update an existing driver's attributes in O(1).
+   */
+  setAttrs(id, attrs) {
+    return this.core.setAttrs(id, attrs);
   }
 
   /**

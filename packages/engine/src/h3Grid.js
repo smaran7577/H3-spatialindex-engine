@@ -253,6 +253,19 @@ export class H3Grid {
   }
 
   /**
+   * Update an existing driver's attributes in O(1).
+   * @param {string} id
+   * @param {object} attrs
+   * @returns {boolean}
+   */
+  setAttrs(id, attrs) {
+    const driver = this.drivers.get(id);
+    if (!driver) return false;
+    driver.attrs = { ...driver.attrs, ...attrs };
+    return true;
+  }
+
+  /**
    * Return the H3 cells in ring `r` around `origin`.
    * Uses fast `gridRingUnsafe` and falls back to `gridDisk(r) \ gridDisk(r-1)`
    * if a pentagon distortion is encountered.
