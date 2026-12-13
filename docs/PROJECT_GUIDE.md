@@ -456,3 +456,112 @@ stateDiagram-v2
 ### What the Numbers Do and Do Not Show
 - **What they show:** Relative algorithmic efficiency of spatial pruning vs. linear scan in single-threaded Node.js V8, and the exact cost of `h3-js` hex math vs. integer square math.
 - **What they do NOT show:** Production network latency, TLS/HTTP parsing overhead, GC pauses under concurrent multi-core load, or `RedisGeoEngine` network round-trip latency (since Redis was not running when `docs/benchmark.json` was generated, `redisGeo` is `null`).
+
+---
+
+## 9. Testing
+
+### How to Run
+Run the entire test suite from `ridegrid/` with:
+```bash
+npm test
+```
+Vitest (`vitest.config.js`) discovers all `packages/**/*.test.js` and `server/**/*.test.js` files.
+
+### Latest Verified Run
+- **Command:** `npm --prefix ridegrid test`
+- **Result:** **`16` test files passed**, **`57` tests passed, `2` skipped (`59` total)** in `5.73s`.
+- **Why 2 skipped:** `packages/engine/test/redisGeo.test.js` (1 test) and `server/test/redis.test.js` (1 test) probe `127.0.0.1:6379` and call `ctx.skip()` cleanly when no Redis server is running.
+
+### Test Inventory (16 Files)
+
+| Package | File | Tests | What It Verifies |
+| :--- | :--- | :--- | :--- |
+| `engine` | `test/geo.test.js` | 4 | `toRadians`, `euclideanDistance`, `greatCircleDistance`, `createProjector` round-trip |
+| `engine` | `test/bruteForce.test.js` | 5 | `insert`, `move`, `remove`, `filter`, `k=0`, `k>n`, duplicate tie-breaking |
+| `engine` | `test/squareGrid.test.js` | 4 | PDF Examples 1 & 2, Exercise naive-stop regression test, geo adapter parity |
+| `engine` | `test/fuzzSquareGrid.test.js` | 5 | 2,500 Cartesian + 500 geo fuzz trials vs `BruteForce`, borders, duplicates |
+| `engine` | `test/squareGridMutations.test.js` | 4 | `remove` bucket pruning, `move` across cells, `filter`, 400 interleaved ops |
+| `engine` | `test/h3Grid.test.js` | 4 | Autotuner, mutations, 1,500 fuzz trials (res 7–10), pentagon fallback |
+| `engine` | `test/h3Hotspot.test.js` | 2 | `T=64` points reduction + 800 heavily clustered fuzz trials vs `BruteForce` |
+| `engine` | `test/explain.test.js` | 1 | `explain()` matches `knn()` results and `steps.length === stats.rings` |
+| `engine` | `test/dispatch.test.js` | 2 | `dispatchRank` (rating/idle penalties, `maxRadiusM`) & `batchMatch` no double-booking |
+| `engine` | `test/redisGeo.test.js` | 2 (1 skipped) | Missing client error; `RedisGeoEngine` fuzz vs `BruteForce` (when Redis is up) |
+| `sim` | `test/sim.test.js` | 2 | Deterministic driver/query generation and `stepDrivers` bounds |
+| `sim` | `test/cities.test.js` | 3 | NYC default, water rejection (`isPointOnLand`), NYC H3 autotuner |
+| `sim` | `test/simulation.test.js` | 4 | `setAttrs`, no double-booking, trip completion, timeout cancel, 1-in-10 parity |
+| `bench` | `test/bench.test.js` | 2 | `benchmarkSize` parity gate, `runParameterSweeps`, `runMoveThroughput` |
+| `server` | `test/api.test.js` | 11 | `supertest` coverage for all REST endpoints + live `ws` `/stream` events |
+| `server` | `test/redis.test.js` | 4 (1 skipped) | In-memory `RouteCache` LRU, null fallback, pub/sub; live Redis round-trip |
+
+---
+
+## 10. Deployment and Configuration
+
+### Environment Variables
+
+**Server (`server/.env.example`):**
+
+| Variable | Default | Purpose |
+| :--- | :--- | :--- |
+| `PORT` | `3001` | HTTP & WebSocket server port |
+| `REDIS_URL` | *(unset — optional)* | Redis connection string (`redis://...` or `rediss://...`); if unset/unreachable, runs in-memory |
+| `OSRM_BASE_URL` | `https://router.project-osrm.org` | Routing API base URL for `POST /rider/request` |
+| `SEED_FILE` | `server/data/seed-drivers.json` | Initial JSON driver seed file loaded on startup |
+
+**Frontend (`web/.env.example`):**
+
+| Variable | Default | Purpose |
+| :--- | :--- | :--- |
+| `VITE_API_URL` | `http://localhost:3001` | Base URL for REST calls in `web/src/api.js` |
+| `VITE_WS_URL` | `ws://localhost:3001/stream` | WebSocket URL (`wss://.../stream` in production) |
+| `VITE_TILE_URL` | `https://tile.openstreetmap.org/{z}/{x}/{y}.png` | Leaflet basemap tile template |
+
+### Production Hosting (Vercel + Render Free Tiers)
+- **Frontend on Vercel (`web/vercel.json`):** Set Root Directory to `web`, build command `npm run build`, output directory `dist`. `vercel.json` rewrites all routes to `/index.html`. Set `VITE_API_URL=https://<your-render-app>.onrender.com` and `VITE_WS_URL=wss://<your-render-app>.onrender.com/stream` (browsers block insecure `ws://` from an `https://` page).
+- **Backend on Render (`render.yaml`):** Blueprint deploys `ridegrid-api` on `plan: free` with `buildCommand: npm install`, `startCommand: npm start --workspace=@ridegrid/server`, and `healthCheckPath: /health`. Optionally attach a free-tier Redis (e.g., Upstash) via `REDIS_URL`.
+- **Free-Tier Limitations to Know:**
+  1. **Cold-start sleep:** Render free services sleep after ~15 minutes of inactivity; waking takes ~30–50 seconds and resets in-memory `TripSimulation` state (unless `REDIS_URL` is attached to restore via `POST /sim/restore`).
+  2. **Ephemeral filesystem:** Runtime changes are not persisted to disk across redeploys.
+
+### Running Locally (Step by Step)
+```bash
+# 1. Install all npm workspace dependencies
+npm install
+
+# 2. (Optional) Start Redis locally on macOS (no Docker required)
+brew install redis
+brew services start redis
+redis-cli ping   # should print PONG
+
+# 3. Verify all tests pass
+npm test
+
+# 4. Start backend (:3001) and frontend (:5173) in separate terminals
+npm start --workspace=@ridegrid/server
+npm run dev --workspace=@ridegrid/web
+```
+
+---
+
+## 11. Design Decisions and Trade-offs
+
+| Decision | Chosen | Alternative | Why Chosen & Trade-off |
+| :--- | :--- | :--- | :--- |
+| **Grid vs. Tree** | Hash-bucketed Grids (`SquareGrid`, `H3Grid`) | $k$-d tree / Quadtree / R-tree | Drivers move continuously; grid `move()` is $O(1)$ average without tree rebalancing. Trade-off: grids assume roughly bounded density unless refined (`T = 64`). |
+| **H3 vs. SquareGrid** | Support both | Only SquareGrid | `SquareGrid` is 2.9x faster in pure CPU (`15.23 us` vs `43.72 us` at 20k) due to integer keys and `Math.hypot`, while `H3Grid` gives uniform hexagonal neighbors and global hierarchical IDs for supply/demand heatmaps. |
+| **In-Process vs. Redis Hot Path** | In-process `SquareGrid`/`H3Grid` for matching; Redis only for cache, snapshots, pub/sub, and benchmark | Redis `GEOSEARCH` on every dispatch | Avoids TCP network round-trips on the matching hot path. Trade-off: each server holds its own copy of driver positions in RAM. |
+| **Straight-Line vs. OSRM** | Straight-line for background sim; OSRM (+ 24h Redis cache) for user trips only | OSRM for all 20,000 drivers | Public OSRM demo servers cannot sustain thousands of routes/sec. Using OSRM only for `POST /rider/request` keeps background sim fast and zero-rate-limit. |
+| **Canvas vs. DOM Markers** | Leaflet `L.canvas()` + `requestAnimationFrame` | `L.marker` DOM elements | 20,000 DOM nodes freeze the browser; a single `<canvas>` renders 20,000 `circleMarker`s smoothly. |
+| **H3 Hotspot Refinement** | Per-coarse-cell `res + 1` sub-buckets at `T = 64` | Global `cellToChildren` lookup | H3 aperture-7 child hexes protrude across parent boundaries; storing sub-buckets per coarse cell prevents missed drivers at the cost of a small extra `Map` per crowded cell. |
+
+---
+
+## 12. Limitations and Future Work
+
+1. **No Authentication or Roles:** Intentionally omitted per project scope; any client can call `/sim/start`, `/seed`, or `/drivers`. *Next step:* add API keys or JWT middleware for Ops endpoints.
+2. **In-Memory State & Single-Process Limits:** `TripSimulation` runs on a single Node.js event loop; `Redis` snapshot TTL is 1 hour (`SNAPSHOT_TTL_SEC = 3600`). *Next step:* shard cities/regions across worker processes or horizontal pods using Redis pub/sub.
+3. **`RedisGeoEngine.attrsMap` is In-Memory (`packages/engine/src/redisGeo.js` line 35):** Attributes (`available`, `type`) are stored in a local `Map` rather than a Redis Hash. *Next step:* store driver attributes in a Redis Hash (`HSET` / `HMGET`) for multi-server `RedisGeoEngine` consistency.
+4. **Straight-Line Background Movement:** Background simulated drivers move in straight lines between pickup and drop-off rather than snapping to NYC streets. *Next step:* precompute a local road-network graph (e.g., OSMnx / Contraction Hierarchies) for offline street routing.
+5. **Coarse NYC Land Mask:** `NYC_LAND_POLYGONS` uses 3 coarse polygons (Manhattan, Brooklyn/Queens, South Bronx), so small parks/canals or Staten Island are approximated. *Next step:* use a higher-resolution GeoJSON borough mask.
+6. **Two Separate State Holders in Server:** `server/src/app.js` maintains both `RideGridState` (used by `/nearest`, `/explain`, `/dispatch`, `/batch-match`) and `TripSimulation` (used by `/sim/*` and `/rider/request`), synchronized on `/sim/config` and `/seed` via `syncStateFromSim()`. *Next step:* unify them into a single engine-backed state store.
