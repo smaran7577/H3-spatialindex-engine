@@ -311,3 +311,148 @@ In `docs/benchmark.json` ($n = 20{,}000$, uniform NYC, $k = 5$):
 - **SquareGrid (`15.23 us`) beats H3Grid (`43.72 us`):** `SquareGrid` uses simple arithmetic (`Math.floor(x / cs)`, `Math.hypot`) and visits `8.88` cells (`1.99` rings, `29.08` points measured), whereas `H3Grid` performs spherical `latLngToCell` / `gridRingUnsafe` bit-packing and trigonometric haversine `greatCircleDistance` over `22.15` cells (`3.17` rings, `87.97` points measured) because its conservative `1.2*(r-1)*e` stop rule expands ~1 extra ring.
 - **Both beat BruteForce (`5,411.72 us`):** Measuring ~29–88 drivers instead of 20,000 yields **365.31x** (SquareGrid) and **123.78x** (H3Grid) speedups.
 - **Why in-process beats Redis GEO:** Every `RedisGeoEngine` query incurs TCP round-trip serialization + `GEOSEARCH` overhead, whereas `SquareGrid` and `H3Grid` run in-process in tens of microseconds.
+
+---
+
+## 5. Simulation
+
+### City Configuration (`packages/sim/src/cities.js`)
+RideGrid supports two cities via `CITIES` and `getCity(cityId)` (`DEFAULT_CITY_ID = 'nyc'`):
+
+| City | `id` | Center | Zoom | Bounding Box (`minLat..maxLat`, `minLng..maxLng`) | Avg Speed | UI Unit | Land Mask |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **New York City** *(default)* | `nyc` | `[40.7306, -73.9866]` | `12` | `40.60..40.88`, `-74.03..-73.77` *(extended from `-73.80` to include JFK)* | `19 km/h` (~12 mph) | `mi` | `NYC_LAND_POLYGONS` (Manhattan, Brooklyn/Queens, South Bronx) |
+| **Hyderabad** | `hyderabad` | `[17.425, 78.445]` | `12` | `17.30..17.55`, `78.30..78.60` | `24 km/h` | `km` | `null` (all bbox points on land) |
+
+**NYC Hotspots (`CITIES.nyc.hotspots`):**
+Times Square (`40.7580, -73.9855`, weight `3.0`, rushWeight `5.5`), Financial District (`40.7075, -74.0113`, `2.8` / `5.0`), Upper East Side (`40.7736, -73.9566`, `1.8` / `1.6`), Downtown Brooklyn (`40.6928, -73.9903`, `1.8` / `1.8`), Williamsburg (`40.7081, -73.9571`, `1.6` / `1.4`), Long Island City (`40.7447, -73.9485`, `1.5` / `1.5`), LaGuardia Airport (`40.7769, -73.8740`, `1.5` / `1.2`), and JFK Airport (`40.6413, -73.7781`, `0.9` / `0.8`).
+
+**Land Mask & Sampling (`sampleCityPoint` in `packages/sim/src/index.js`):**
+- `uniform` layout samples uniformly inside `city.bbox` and rejects any point where `isPointOnLand(lat, lng, city)` (ray-casting point-in-polygon) returns `false` (up to 40 attempts, falling back to the first hotspot).
+- `clustered` layout chooses a hotspot proportional to `rushHour ? h.rushWeight : h.weight` (90% of samples) and adds Gaussian noise ($\sigma_{\text{lat}} = 0.0036^\circ$, $\sigma_{\text{lng}} = 0.0047^\circ$, ~400 m), also rejecting water points.
+
+### Driver & Request State Machines (`packages/sim/src/simulation.js`)
+
+```mermaid
+stateDiagram-v2
+  [*] --> IDLE: "init (available = true)"
+  IDLE --> TO_PICKUP: "_tryMatchRequest() -> setAttrs(available: false)"
+  TO_PICKUP --> ON_TRIP: "advanceAlongPath() arrives at pickup"
+  ON_TRIP --> IDLE: "advanceAlongPath() arrives at dropoff -> setAttrs(available: true)"
+```
+
+```mermaid
+stateDiagram-v2
+  [*] --> WAITING: "createRequest()"
+  WAITING --> MATCHED: "_tryMatchRequest() finds IDLE driver <= maxRadiusM"
+  WAITING --> CANCELLED: "simTimeSec - createdAtSec >= waitTimeoutSec (20s)"
+  MATCHED --> PICKED_UP: "driver arrives at pickup"
+  PICKED_UP --> COMPLETED: "driver arrives at dropoff"
+  COMPLETED --> [*]
+  CANCELLED --> [*]
+```
+
+### Tick Loop, Movement, Timeouts & Parity Audit (`TripSimulation.step()`)
+1. **Simulated Time:** Default tick interval is `tickMs = 500` ms with `speed` multiplier (`1x`, `5x`, or `20x`), so each tick advances `dtSec = (tickMs / 1000) * speed`.
+2. **Poisson Arrivals:** Computes `lambda = (requestsPerMin / 60) * dtSec` and samples arrival count via Knuth's algorithm (`samplePoisson`), creating `WAITING` requests.
+3. **Matching & Timeout:** For each `WAITING` request, `_tryMatchRequest` queries `activeEngine.knn(pickup.lat, pickup.lng, k, a => a.available === true)` and picks the best `scoreDispatchCandidate` within `maxRadiusM` (default `5000` m). Unmatched requests older than `waitTimeoutSec` (`20` s) become `CANCELLED`.
+4. **1-in-10 BruteForce Parity Audit:** Whenever `this.metrics.matches % 10 === 0`, `_tryMatchRequest` runs the exact same query on `this.bruteEngine`, records `bruteLatencyUs`, increments `parityChecks`, and increments `parityMismatches` if the returned driver ID list differs.
+5. **Movement & ETA:** Moving drivers (`TO_PICKUP` / `ON_TRIP`) advance by `travelBudgetM = (city.avgSpeedKmh * 1000 / 3600) * dtSec` along `driver.path` (`advanceAlongPath`). `IDLE` drivers wander slowly (~15% per tick) and accumulate `idleSeconds`. In the UI (`web/src/App.jsx`), Rider View computes live ETA from the driver's current coordinates to pickup/drop-off divided by `avgSpeedKmh`.
+
+---
+
+## 6. Backend API
+
+### REST Endpoints (`server/src/app.js`)
+
+| Method | Path | Parameters / Body | Response Shape | Purpose |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/health` | — | `{ ok, city, n, layout, redisConnected }` | Health check for Render |
+| `GET` | `/cities` | — | `{ defaultCity, cities: [...] }` | List NYC & Hyderabad configs |
+| `GET` | `/drivers` | `?limit=20000` | `{ city, cityConfig, n, layout, bbox, params, drivers }` | Initial driver list & city metadata |
+| `POST` | `/drivers` | `{ id, lat, lng, type?, available?, rating? }` | `201 { ok, driver }` | Insert/update driver across all engines |
+| `PUT` | `/drivers/:id/location` | `{ lat, lng }` | `{ ok, id, lat, lng }` (or `404`) | $O(1)$ driver move + WS broadcast |
+| `GET` | `/nearest` | `?lat=&lng=&k=5&type=&available=&engine=h3&cellSize=&res=` | `{ engine, unit, params, n, results, stats, takenUs, brute: { stats, takenUs, agree } }` | $k$-NN query + BruteForce parity check |
+| `GET` | `/explain` | `?lat=&lng=&k=5&type=&available=&engine=h3\|square&cellSize=&res=` | `{ engine, unit, params, results, stats, steps }` | Ring-by-ring trace for Query Explainer |
+| `GET` | `/dispatch` | `?lat=&lng=&k=5&type=&available=true&maxRadiusM=5000&engine=h3` | `{ engine, unit, n, results, stats, takenUs }` | Dispatch-scored $k$-NN with radius filter |
+| `POST` | `/batch-match` | `{ riders: [{ id, lat, lng, type? }], engine?, maxRadiusM? }` | `{ engine, takenUs, assignments, unmatchedRiders }` | Multi-rider matching without double-booking |
+| `POST` | `/seed` | `?n=5000&layout=uniform\|clustered` (or body) | `{ ok, n, layout, cellSizeKm, h3Res }` | Regenerate drivers and rebuild indexes |
+| `GET` | `/bench` | `?sizes=1000,5000,20000&queries=200&k=5&layout=uniform` | `{ sizes, k, layout, city, queriesCount, results }` | Run scaling benchmark + optional `redisGeo` |
+| `GET` | `/cells` | `?engine=h3\|square` | `{ engine, params, cells: [{ id, count, polygon }] }` | Populated cell polygons for map overlay |
+| `GET` | `/sim/status` | — | `{ running, tickMs, speed, city, engine, rate, k, driverCount, layout, rushHour, redisConnected, hasRedisSnapshot }` | Current simulation config & status |
+| `GET` | `/sim/state` | — | Snapshot + `{ simRunning, redisConnected, hasRedisSnapshot, cacheHitRate }` | Full simulation state |
+| `POST` | `/sim/start` | `{ tickMs? }` | `{ ok, running, tickMs, speed }` | Start 500ms tick loop & 1s metrics timer |
+| `POST` | `/sim/stop` | — | `{ ok, running: false }` | Pause simulation loop |
+| `POST` | `/sim/config` | `{ city?, rate?, speed?, k?, engine?, driverCount?, layout?, rushHour? }` | `{ ok, city, rate, speed, k, engine, driverCount, layout, rushHour }` | Update sim parameters & broadcast snapshot |
+| `POST` | `/sim/restore` | — | `{ ok, city, driverCount }` (or `503`/`404`) | Restore simulation snapshot from Redis |
+| `POST` | `/sim/surge` | `{ count=15 }` | `{ ok, created }` | Inject burst of requests around hotspot 0 |
+| `POST` | `/rider/request` | `{ pickup: { lat, lng }, dropoff: { lat, lng } }` | `201 { ok, request, routeSource, polyline, cacheHitRate }` | Create user trip with OSRM/cached route |
+
+### WebSocket `/stream` Messages (`server/src/app.js`)
+
+| Message `type` | Trigger | Example Payload |
+| :--- | :--- | :--- |
+| `snapshot` | On WS connect, `/sim/config`, `/sim/restore` | `{ "type": "snapshot", "city": "nyc", "n": 1000, "drivers": [...], "requests": [...], "metrics": {...}, "redisConnected": false }` |
+| `driver_updates` | Every simulation tick (moving drivers only) | `{ "type": "driver_updates", "updates": [{ "id": "drv-12", "lat": 40.751, "lng": -73.984, "state": "TO_PICKUP" }] }` |
+| `events` | Simulation lifecycle events | `{ "type": "events", "events": [{ "type": "matched", "requestId": "req-4", "driverId": "drv-12", "distM": 310.4, "isUser": true }] }` |
+| `metrics` | Every 1 second while sim runs | `{ "type": "metrics", "simTimeSec": 12.5, "matches": 14, "cancellations": 0, "driversByState": { "IDLE": 992, "TO_PICKUP": 5, "ON_TRIP": 3 }, "activeLatencyUs": 31.2, "bruteLatencyUs": 210.4, "cacheHitRate": 0.5, "redisConnected": false }` |
+| `sim_status` | `/sim/start` or `/sim/stop` | `{ "type": "sim_status", "running": true, "tickMs": 500, "speed": 5 }` |
+| `driver_upsert` / `driver_move` / `match` / `seed` | `POST /drivers`, `PUT /drivers/:id/location`, `GET /nearest`, `POST /seed` | `{ "type": "match", "query": { "lat": 40.73, "lng": -73.99, "k": 5, "engine": "h3" }, "results": [...], "takenUs": 29.5 }` |
+
+### Redis Usage & OSRM Routing (`server/src/redis.js`, `server/src/osrm.js`)
+- **Optional Connection (`createRedisClient`):** Reads `REDIS_URL` (`maxRetriesPerRequest: 1`, `enableOfflineQueue: false`). If unset or unreachable, logs once and returns `null`.
+- **Route Cache (`RouteCache`):** Key `route:{pLat4},{pLng4}->{dLat4},{dLng4}`, 24h TTL (`86400` s) in Redis + 500-entry in-memory LRU fallback. Tracks `hits`, `misses`, and `hitRate`.
+- **State Persistence:** `saveSimulationSnapshot` writes `meta`, `drivers`, `requests`, and `recentTrips` to `ridegrid:sim:snapshot` every 1 second using a single Redis `pipeline()` with a 1-hour TTL (`3600` s).
+- **Pub/Sub Fan-out:** `createPubSubHub` publishes `driver_updates`, `events`, and `metrics` to `ridegrid:driver_updates`, `ridegrid:events`, and `ridegrid:metrics`, subscribing via `redisClient.duplicate()`. Without Redis, it delivers directly in-process.
+- **OSRM (`getRoutePolyline`):** Checks `RouteCache` first, then fetches `${OSRM_BASE_URL}/route/v1/driving/{lng1},{lat1};{lng2},{lat2}?overview=full&geometries=geojson` with a `3000` ms `AbortController` timeout, falling back to a 2-point straight line on error.
+
+---
+
+## 7. Frontend
+
+- **Views (`web/src/App.jsx`):** Top navigation switches between **Ops Map**, **Rider View**, **Live Graphs** (`LiveMetricsCharts.jsx`), and **Benchmarks** (`BenchmarkPage.jsx`).
+- **Canvas Driver Rendering & `requestAnimationFrame` Interpolation (`web/src/components/MapView.jsx`):**
+  - Uses Leaflet's `L.canvas({ padding: 0.5 })` across 7 `L.layerGroup()` layers (`cells`, `demand`, `explainer`, `drivers`, `requests`, `hotspots`, `match`), avoiding slow DOM markers.
+  - Persistent `circleMarker`s are stored in `markerMapRef` and coloured by state: `IDLE` grey (`#94a3b8`), `TO_PICKUP` amber (`#f59e0b`), `ON_TRIP` green (`#22c55e`).
+  - Incoming `driver_updates` set target coordinates in `animStateRef`, and a continuous `requestAnimationFrame` loop (`stepAnim`) interpolates `marker.setLatLng(...)` over `450` ms for smooth 60fps motion.
+- **Map Overlays & Tiles:** Basemap uses configurable `VITE_TILE_URL` (default OpenStreetMap) with `.leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.9); }` in `web/src/styles.css` so overlays keep true colours. Supply heatmap colours cells blue/amber/red by driver count; Demand layer draws red circles (`#f43f5e`) at active request pickups; Hotspot labels show permanent tooltips.
+- **Query Explainer:** Animates ring polygons (`#38bdf8` past, `#f59e0b` current), dashed green $k$-th distance circle, and solid purple safe-radius circle from `GET /explain`.
+- **Rider View:** Clicking pickup then drop-off (or **Quick Demo Ride**) calls `POST /rider/request`, draws the OSRM polyline (`#38bdf8`), renders the assigned vehicle with a glowing `L.divIcon` (`🏍️` / `🛺` / `🚕`), and updates remaining distance (miles in NYC) and ETA countdown live.
+- **Live 60s Charts (`LiveMetricsCharts.jsx`):** Keeps the last 60 `metrics` WebSocket frames (`animation: false`) to plot Active vs. BruteForce latency, Drivers by State, Matched vs. Cancelled requests, a 5-bucket Rider Wait-Time Histogram, plus Redis status and cache hit rate.
+
+---
+
+## 8. Benchmarks
+
+### Methodology (`packages/bench/src/index.js`, `packages/bench/src/run.js`)
+- **Dataset:** Deterministic seeded NYC drivers (`generateDrivers({ count: n, layout, cityId: 'nyc', seed: 42 })`) and 200 timed queries (`warmupCount: 40`, `k = 5`).
+- **Correctness Gate:** `assertExactParity` runs before timing and throws if `SquareGrid` or `H3Grid` disagrees with `BruteForce` on any query.
+- **Timing:** `process.hrtime.bigint()` converted to microseconds (`us`), reporting `meanUs`, `medianUs`, `p95Us`, `avgPointsMeasured`, `avgCellsChecked`, `avgRings`, `speedupVsBrute`, and `latencyReductionPct`.
+- **Re-running:** `npm run bench` (writes `docs/benchmark.json` and `docs/benchmark.csv`) or via the UI **Benchmarks** tab (`GET /bench`).
+
+### Scaling Results (NYC, Uniform Layout, $k = 5$, 200 Queries, `docs/benchmark.json`)
+
+| Drivers ($n$) | BruteForce (GC) Mean / Median (us) | SquareGrid Mean / Median (us) | Square Pts | Square Speedup | H3Grid Mean / Median (us) | H3 Pts | H3 Speedup | RedisGeo |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `1,000` | `181.93` / `175.13` | `4.73` / `4.48` | `27.4` | **37.1x** (`97.3%`) | `33.01` / `32.54` | `43.95` | **5.51x** (`81.86%`) | `null` *(no Redis)* |
+| `5,000` | `1065.88` / `1040.17` | `4.99` / `4.88` | `29.11` | **207.13x** (`99.52%`) | `28.24` / `26.04` | `39.4` | **37.74x** (`97.35%`) | `null` *(no Redis)* |
+| `20,000` | `5411.72` / `4961.79` | `15.23` / `11.21` | `29.08` | **365.31x** (`99.73%`) | `43.72` / `39.21` | `87.97` | **123.78x** (`99.19%`) | `null` *(no Redis)* |
+
+### Uniform vs. Clustered ($n = 20{,}000$), Parameter Sweeps, Move Throughput & Hotspot Refinement
+
+- **Uniform vs. Clustered ($n = 20{,}000$, city-wide queries):**
+  - Uniform: SquareGrid `15.23 us` (`29.08` pts, `365.31x`), H3Grid `43.72 us` (`87.97` pts, `123.78x`).
+  - Clustered: SquareGrid `74.67 us` (`331.15` pts, `74.25x`), H3Grid `187.94 us` (`264.01` pts, `28.95x`).
+- **SquareGrid Cell-Size Sweep ($n = 20{,}000$):** `0.2 km` (`4.68 us`, `20.73` pts), `0.35 km` (`7 us`, `41.59` pts), `0.5 km` (`18.37 us`, `80.75` pts), `1 km` (`46.42 us`, `222.69` pts), `2 km` (`110.5 us`, `520.36` pts), `4 km` (`226.94 us`, `1015.63` pts).
+- **H3Grid Resolution Sweep ($n = 20{,}000$):** `res 6` (`382.51 us`, `535.8` pts), `res 7` (`189.71 us`, `147.78` pts), `res 8` (`189.75 us`, `493.4` pts), `res 9` (`42.29 us`, `88.8` pts), `res 10` (`39.36 us`, `30.87` pts).
+- **Driver `move()` Throughput ($n = 20{,}000 \times 5$ steps = `100,000` moves):**
+  - `BruteForce`: `22,749,459 moves/sec` (`4.4 ms`)
+  - `SquareGrid`: `11,189,385 moves/sec` (`8.94 ms`)
+  - `H3Grid`: `1,282,973 moves/sec` (`77.94 ms`)
+- **H3 Hotspot Refinement Before vs. After (Clustered $n = 20{,}000$, hotspot queries, $T = 64$, `96` refined cells):**
+  - Before (flat `res 9`): `492.51 us` mean (`1,240.38` pts measured)
+  - After (refined `res 9 -> 10`): `161.55 us` mean (`255.24` pts measured) — **3.05x speedup**, **79.42% points reduction**.
+
+### What the Numbers Do and Do Not Show
+- **What they show:** Relative algorithmic efficiency of spatial pruning vs. linear scan in single-threaded Node.js V8, and the exact cost of `h3-js` hex math vs. integer square math.
+- **What they do NOT show:** Production network latency, TLS/HTTP parsing overhead, GC pauses under concurrent multi-core load, or `RedisGeoEngine` network round-trip latency (since Redis was not running when `docs/benchmark.json` was generated, `redisGeo` is `null`).
