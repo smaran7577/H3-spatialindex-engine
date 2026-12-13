@@ -1,4 +1,7 @@
 import { DEFAULT_BBOX } from '@ridegrid/engine';
+import { CITIES, DEFAULT_CITY_ID, getCity, isPointOnLand } from './cities.js';
+
+export { CITIES, DEFAULT_CITY_ID, getCity, isPointOnLand };
 
 const VEHICLE_TYPES = ['bike', 'auto', 'cab'];
 
@@ -34,19 +37,82 @@ function randNormal(rand) {
 }
 
 /**
- * Generate synthetic drivers with uniform or 3-hotspot clustered layout.
+ * Pick a weighted random hotspot from a city config.
+ */
+function pickHotspot(hotspots, rushHour, rand) {
+  let total = 0;
+  for (const h of hotspots) {
+    total += rushHour ? (h.rushWeight ?? h.weight) : h.weight;
+  }
+  let r = rand() * total;
+  for (const h of hotspots) {
+    r -= rushHour ? (h.rushWeight ?? h.weight) : h.weight;
+    if (r <= 0) return h;
+  }
+  return hotspots[0];
+}
+
+/**
+ * Sample a land-masked (lat, lng) inside `city.bbox` using uniform or
+ * weighted Gaussian hotspot clustering (sigma ~400m).
+ */
+export function sampleCityPoint({
+  city = getCity(DEFAULT_CITY_ID),
+  layout = 'uniform',
+  rushHour = false,
+  rand = Math.random,
+} = {}) {
+  const bbox = city.bbox ?? DEFAULT_BBOX;
+  const latSpan = bbox.maxLat - bbox.minLat;
+  const lngSpan = bbox.maxLng - bbox.minLng;
+
+  // ~400 m Gaussian spread in degrees (~0.0036 deg lat, ~0.0047 deg lng at 40.7N)
+  const stdLat = 0.0036;
+  const stdLng = 0.0047;
+
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    let lat;
+    let lng;
+    if (layout === 'clustered' && city.hotspots?.length && rand() < 0.9) {
+      const center = pickHotspot(city.hotspots, rushHour, rand);
+      lat = clamp(center.lat + randNormal(rand) * stdLat, bbox.minLat, bbox.maxLat);
+      lng = clamp(center.lng + randNormal(rand) * stdLng, bbox.minLng, bbox.maxLng);
+    } else {
+      lat = bbox.minLat + rand() * latSpan;
+      lng = bbox.minLng + rand() * lngSpan;
+    }
+
+    if (isPointOnLand(lat, lng, city)) {
+      return { lat, lng };
+    }
+  }
+
+  // Fallback to a hotspot center guaranteed to be on land
+  const fallback = city.hotspots?.[0] ?? {
+    lat: (bbox.minLat + bbox.maxLat) / 2,
+    lng: (bbox.minLng + bbox.maxLng) / 2,
+  };
+  return { lat: fallback.lat, lng: fallback.lng };
+}
+
+/**
+ * Generate synthetic drivers with uniform (land-masked) or weighted hotspot layout.
  *
  * @param {object} [options]
  * @param {number} [options.count=1000]
  * @param {'uniform'|'clustered'} [options.layout='uniform']
+ * @param {string} [options.cityId='nyc']
  * @param {{ minLat: number, maxLat: number, minLng: number, maxLng: number }} [options.bbox]
+ * @param {boolean} [options.rushHour=false]
  * @param {number} [options.seed=42]
  */
 export function generateDrivers(options = {}) {
   const {
     count = 1000,
     layout = 'uniform',
-    bbox = DEFAULT_BBOX,
+    cityId = DEFAULT_CITY_ID,
+    bbox,
+    rushHour = false,
     seed = 42,
   } = options;
 
@@ -54,32 +120,13 @@ export function generateDrivers(options = {}) {
     throw new Error(`Unsupported layout: ${layout}`);
   }
 
+  const baseCity = getCity(cityId);
+  const city = bbox ? { ...baseCity, bbox, landPolygons: null } : baseCity;
   const rand = createRng(seed);
-  const latSpan = bbox.maxLat - bbox.minLat;
-  const lngSpan = bbox.maxLng - bbox.minLng;
-
-  // 3 hotspot centers placed proportionally inside bbox (e.g. HITEC, Banjara, Begumpet).
-  const hotspots = [
-    { lat: bbox.minLat + latSpan * 0.56, lng: bbox.minLng + lngSpan * 0.26 },
-    { lat: bbox.minLat + latSpan * 0.44, lng: bbox.minLng + lngSpan * 0.48 },
-    { lat: bbox.minLat + latSpan * 0.62, lng: bbox.minLng + lngSpan * 0.72 },
-  ];
-  const stdLat = latSpan * 0.032; // ~0.85 km spread around each hotspot
-  const stdLng = lngSpan * 0.032;
 
   const drivers = [];
   for (let i = 0; i < count; i += 1) {
-    let lat;
-    let lng;
-
-    if (layout === 'clustered' && rand() < 0.9) {
-      const center = hotspots[i % hotspots.length];
-      lat = clamp(center.lat + randNormal(rand) * stdLat, bbox.minLat, bbox.maxLat);
-      lng = clamp(center.lng + randNormal(rand) * stdLng, bbox.minLng, bbox.maxLng);
-    } else {
-      lat = bbox.minLat + rand() * latSpan;
-      lng = bbox.minLng + rand() * lngSpan;
-    }
+    const { lat, lng } = sampleCityPoint({ city, layout, rushHour, rand });
 
     const rType = rand();
     const type = rType < 0.45 ? VEHICLE_TYPES[0] : rType < 0.75 ? VEHICLE_TYPES[1] : VEHICLE_TYPES[2];
@@ -99,20 +146,25 @@ export function generateDrivers(options = {}) {
 }
 
 /**
- * Generate deterministic random rider query points inside bbox.
+ * Generate deterministic random rider query points inside city/bbox.
  */
 export function generateQueries(options = {}) {
-  const { count = 200, bbox = DEFAULT_BBOX, seed = 999 } = options;
+  const {
+    count = 200,
+    cityId = DEFAULT_CITY_ID,
+    bbox,
+    layout = 'uniform',
+    rushHour = false,
+    seed = 999,
+  } = options;
+
+  const baseCity = getCity(cityId);
+  const city = bbox ? { ...baseCity, bbox, landPolygons: null } : baseCity;
   const rand = createRng(seed);
-  const latSpan = bbox.maxLat - bbox.minLat;
-  const lngSpan = bbox.maxLng - bbox.minLng;
 
   const queries = [];
   for (let i = 0; i < count; i += 1) {
-    queries.push({
-      lat: bbox.minLat + rand() * latSpan,
-      lng: bbox.minLng + rand() * lngSpan,
-    });
+    queries.push(sampleCityPoint({ city, layout, rushHour, rand }));
   }
   return queries;
 }

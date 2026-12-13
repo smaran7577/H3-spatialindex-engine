@@ -2,6 +2,7 @@ import cors from 'cors';
 import express from 'express';
 import { WebSocketServer } from 'ws';
 import { runSizeBenchmarks } from '@ridegrid/bench';
+import { CITIES } from '@ridegrid/sim';
 import { RideGridState } from './state.js';
 
 /**
@@ -59,12 +60,38 @@ export function createApp(options = {}) {
   }
 
   app.get('/health', (_req, res) => {
-    res.json({ ok: true, n: state.drivers.size, layout: state.layout });
+    res.json({ ok: true, city: state.cityId, n: state.drivers.size, layout: state.layout });
+  });
+
+  app.get('/cities', (_req, res) => {
+    res.json({
+      defaultCity: state.cityId,
+      cities: Object.values(CITIES).map((c) => ({
+        id: c.id,
+        name: c.name,
+        center: c.center,
+        zoom: c.zoom,
+        bbox: c.bbox,
+        avgSpeedKmh: c.avgSpeedKmh,
+        distanceUnit: c.distanceUnit,
+        hotspots: c.hotspots,
+      })),
+    });
   });
 
   app.get('/drivers', (req, res) => {
     const limit = Number(req.query.limit ?? 20000);
     res.json({
+      city: state.cityId,
+      cityConfig: {
+        id: state.city.id,
+        name: state.city.name,
+        center: state.city.center,
+        zoom: state.city.zoom,
+        distanceUnit: state.city.distanceUnit,
+        avgSpeedKmh: state.city.avgSpeedKmh,
+        hotspots: state.city.hotspots,
+      },
       n: state.drivers.size,
       layout: state.layout,
       bbox: state.bbox,
@@ -299,6 +326,19 @@ export function createApp(options = {}) {
     stopSimulation();
     broadcast({ type: 'sim_status', ...simConfig });
     res.json({ ok: true, ...simConfig });
+  });
+
+  app.post('/sim/config', (req, res) => {
+    const { city } = req.body ?? {};
+    if (city !== undefined) {
+      if (!CITIES[city]) {
+        return res.status(400).json({ error: `Unknown city: ${city}` });
+      }
+      const summary = state.setCity(city);
+      broadcast({ type: 'city_changed', city, ...summary });
+      return res.json({ ok: true, city, ...summary });
+    }
+    return res.json({ ok: true, city: state.cityId });
   });
 
   /**

@@ -9,7 +9,7 @@ import {
   createProjector,
   dispatchRank,
 } from '@ridegrid/engine';
-import { generateDrivers, stepDrivers } from '@ridegrid/sim';
+import { CITIES, DEFAULT_CITY_ID, generateDrivers, getCity, stepDrivers } from '@ridegrid/sim';
 
 /**
  * In-memory spatial index state shared by Express routes and the WebSocket hub.
@@ -17,10 +17,13 @@ import { generateDrivers, stepDrivers } from '@ridegrid/sim';
 export class RideGridState {
   /**
    * @param {object} [options]
+   * @param {string} [options.cityId='nyc']
    * @param {{ minLat: number, maxLat: number, minLng: number, maxLng: number }} [options.bbox]
    */
   constructor(options = {}) {
-    this.bbox = options.bbox ?? DEFAULT_BBOX;
+    this.cityId = options.cityId ?? DEFAULT_CITY_ID;
+    this.city = getCity(this.cityId);
+    this.bbox = options.bbox ?? this.city.bbox;
     this.projector = createProjector(this.bbox);
     this.layout = 'uniform';
     /** @type {Map<string, { id: string, lat: number, lng: number, attrs: object }>} */
@@ -44,13 +47,37 @@ export class RideGridState {
   }
 
   /**
+   * Switch active city configuration and re-seed drivers if requested.
+   */
+  setCity(cityId, { reseed = true, n, layout } = {}) {
+    this.cityId = cityId;
+    this.city = getCity(cityId);
+    this.bbox = this.city.bbox;
+    this.projector = createProjector(this.bbox);
+    if (reseed) {
+      return this.seed({
+        n: n ?? Math.max(100, this.drivers.size || 1000),
+        layout: layout ?? this.layout,
+        cityId,
+      });
+    }
+    return { city: this.cityId, bbox: this.bbox };
+  }
+
+  /**
    * Regenerate drivers using the simulator and rebuild all engines.
    */
-  seed({ n = 1000, layout = 'uniform', cellSizeKm, h3Res, seed = 42 } = {}) {
+  seed({ n = 1000, layout = 'uniform', cityId, cellSizeKm, h3Res, seed = 42 } = {}) {
+    if (cityId && cityId !== this.cityId) {
+      this.cityId = cityId;
+      this.city = getCity(cityId);
+      this.bbox = this.city.bbox;
+      this.projector = createProjector(this.bbox);
+    }
     const generated = generateDrivers({
       count: n,
       layout,
-      bbox: this.bbox,
+      cityId: this.cityId,
       seed,
     });
     return this.replaceDrivers(generated, { layout, cellSizeKm, h3Res });

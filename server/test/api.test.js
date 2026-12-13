@@ -18,6 +18,20 @@ describe('RideGrid Express + WebSocket API (M2)', () => {
     expect(res.body.n).toBe(1000);
   });
 
+  it('GET /cities and POST /sim/config switch active city', async () => {
+    const { app } = createApp({ seedFile });
+    const citiesRes = await request(app).get('/cities');
+    expect(citiesRes.status).toBe(200);
+    expect(citiesRes.body.defaultCity).toBe('nyc');
+    expect(citiesRes.body.cities.map((c) => c.id)).toEqual(['nyc', 'hyderabad']);
+
+    const switchRes = await request(app)
+      .post('/sim/config')
+      .send({ city: 'hyderabad' });
+    expect(switchRes.status).toBe(200);
+    expect(switchRes.body.city).toBe('hyderabad');
+  });
+
   it('POST /drivers and PUT /drivers/:id/location update all indexes', async () => {
     const { app } = createApp();
 
@@ -26,21 +40,21 @@ describe('RideGrid Express + WebSocket API (M2)', () => {
 
     const created = await request(app)
       .post('/drivers')
-      .send({ id: 'drv-test', lat: 17.4, lng: 78.4, type: 'bike', available: true });
+      .send({ id: 'drv-test', lat: 40.73, lng: -73.99, type: 'bike', available: true });
     expect(created.status).toBe(201);
     expect(created.body.ok).toBe(true);
 
     const moved = await request(app)
       .put('/drivers/drv-test/location')
-      .send({ lat: 17.45, lng: 78.45 });
+      .send({ lat: 40.758, lng: -73.9855 });
     expect(moved.status).toBe(200);
 
     const missing = await request(app)
       .put('/drivers/unknown-driver/location')
-      .send({ lat: 17.45, lng: 78.45 });
+      .send({ lat: 40.758, lng: -73.9855 });
     expect(missing.status).toBe(404);
 
-    const nearest = await request(app).get('/nearest?lat=17.45&lng=78.45&k=1&engine=h3');
+    const nearest = await request(app).get('/nearest?lat=40.758&lng=-73.9855&k=1&engine=h3');
     expect(nearest.status).toBe(200);
     expect(nearest.body.results[0].id).toBe('drv-test');
     expect(nearest.body.results[0].dist).toBeCloseTo(0, 3);
@@ -51,7 +65,7 @@ describe('RideGrid Express + WebSocket API (M2)', () => {
 
     for (const engine of ['brute', 'square', 'h3']) {
       const res = await request(app).get(
-        `/nearest?lat=17.425&lng=78.445&k=5&type=bike&engine=${engine}`
+        `/nearest?lat=40.7306&lng=-73.9866&k=5&type=bike&engine=${engine}`
       );
       expect(res.status).toBe(200);
       expect(res.body.engine).toBe(engine);
@@ -97,7 +111,7 @@ describe('RideGrid Express + WebSocket API (M2)', () => {
 
   it('GET /explain returns ring-by-ring expansion steps', async () => {
     const { app } = createApp({ seedFile });
-    const res = await request(app).get('/explain?lat=17.425&lng=78.445&k=3&engine=h3');
+    const res = await request(app).get('/explain?lat=40.7306&lng=-73.9866&k=3&engine=h3');
     expect(res.status).toBe(200);
     expect(res.body.results.length).toBe(3);
     expect(res.body.steps.length).toBeGreaterThan(0);
@@ -107,7 +121,7 @@ describe('RideGrid Express + WebSocket API (M2)', () => {
   it('GET /dispatch ranks available drivers within maxRadiusM by dispatch score', async () => {
     const { app } = createApp({ seedFile });
     const res = await request(app).get(
-      '/dispatch?lat=17.425&lng=78.445&k=5&available=true&maxRadiusM=4000&engine=h3'
+      '/dispatch?lat=40.7306&lng=-73.9866&k=5&available=true&maxRadiusM=4000&engine=h3'
     );
     expect(res.status).toBe(200);
     expect(res.body.results.length).toBeGreaterThan(0);
@@ -126,9 +140,9 @@ describe('RideGrid Express + WebSocket API (M2)', () => {
       .send({
         engine: 'h3',
         riders: [
-          { id: 'R1', lat: 17.425, lng: 78.445 },
-          { id: 'R2', lat: 17.4255, lng: 78.4455 },
-          { id: 'R3', lat: 17.426, lng: 78.446 },
+          { id: 'R1', lat: 40.7306, lng: -73.9866 },
+          { id: 'R2', lat: 40.7311, lng: -73.9861 },
+          { id: 'R3', lat: 40.7316, lng: -73.9856 },
         ],
       });
     expect(res.status).toBe(200);
