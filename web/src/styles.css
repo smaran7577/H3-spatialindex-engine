@@ -265,6 +265,11 @@ body {
   height: 100%;
 }
 
+/* Dark theme for OSM basemap tiles only; overlays, markers, and popups keep true colours */
+.leaflet-tile-pane {
+  filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.9);
+}
+
 .map-hint {
   position: absolute;
   top: 12px;

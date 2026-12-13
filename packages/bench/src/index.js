@@ -1,12 +1,12 @@
 import {
   BruteForce,
-  DEFAULT_BBOX,
   H3Grid,
+  RedisGeoEngine,
   SquareGrid,
   chooseH3Resolution,
   createProjector,
 } from '@ridegrid/engine';
-import { createRng, generateDrivers, generateQueries, stepDrivers } from '@ridegrid/sim';
+import { CITIES, createRng, generateDrivers, generateQueries, stepDrivers } from '@ridegrid/sim';
 
 function median(sorted) {
   const mid = Math.floor(sorted.length / 2);
@@ -83,17 +83,18 @@ export function benchmarkSize(options = {}) {
     n = 5000,
     k = 5,
     layout = 'uniform',
+    cityId = 'nyc',
     queriesCount = 200,
     warmupCount = 30,
-    bbox = DEFAULT_BBOX,
+    bbox = CITIES[cityId]?.bbox ?? CITIES.nyc.bbox,
     cellSizeKm,
     h3Res,
     seed = 42,
     verifyParity = true,
   } = options;
 
-  const drivers = generateDrivers({ count: n, layout, bbox, seed });
-  const allQueries = generateQueries({ count: warmupCount + queriesCount, bbox, seed: seed + 1 });
+  const drivers = generateDrivers({ count: n, layout, cityId, seed });
+  const allQueries = generateQueries({ count: warmupCount + queriesCount, cityId, layout, seed: seed + 1 });
   const warmupQueries = allQueries.slice(0, warmupCount);
   const timedQueries = allQueries.slice(warmupCount);
 
@@ -174,15 +175,16 @@ export function runParameterSweeps(options = {}) {
     n = 20000,
     k = 5,
     layout = 'uniform',
+    cityId = 'nyc',
     queriesCount = 200,
-    bbox = DEFAULT_BBOX,
+    bbox = CITIES[cityId]?.bbox ?? CITIES.nyc.bbox,
     cellSizesKm = [0.2, 0.35, 0.5, 1.0, 2.0, 4.0],
     h3Resolutions = [6, 7, 8, 9, 10],
     seed = 42,
   } = options;
 
-  const drivers = generateDrivers({ count: n, layout, bbox, seed });
-  const queries = generateQueries({ count: 30 + queriesCount, bbox, seed: seed + 2 });
+  const drivers = generateDrivers({ count: n, layout, cityId, seed });
+  const queries = generateQueries({ count: 30 + queriesCount, cityId, layout, seed: seed + 2 });
   const warmup = queries.slice(0, 30);
   const timed = queries.slice(30);
 
@@ -207,8 +209,8 @@ export function runParameterSweeps(options = {}) {
  * Measure driver move() throughput (moves per second) for all three engines.
  */
 export function runMoveThroughput(options = {}) {
-  const { n = 20000, steps = 5, bbox = DEFAULT_BBOX, seed = 77 } = options;
-  const drivers = generateDrivers({ count: n, layout: 'uniform', bbox, seed });
+  const { n = 20000, steps = 5, cityId = 'nyc', bbox = CITIES[cityId]?.bbox ?? CITIES.nyc.bbox, seed = 77 } = options;
+  const drivers = generateDrivers({ count: n, layout: 'uniform', cityId, seed });
   const rand = createRng(seed + 10);
 
   // Pre-compute movement frames so timing measures only index updates.
@@ -262,16 +264,14 @@ export function runMoveThroughput(options = {}) {
  * Queries are sampled around the 3 hotspots (realistic surge-demand traffic).
  */
 export function runHotspotBenchmark(options = {}) {
-  const { n = 20000, k = 5, queriesCount = 200, bbox = DEFAULT_BBOX, seed = 42 } = options;
-  const drivers = generateDrivers({ count: n, layout: 'clustered', bbox, seed });
+  const { n = 20000, k = 5, queriesCount = 200, cityId = 'nyc', bbox = CITIES[cityId]?.bbox ?? CITIES.nyc.bbox, seed = 42 } = options;
+  const drivers = generateDrivers({ count: n, layout: 'clustered', cityId, seed });
   const rand = createRng(seed + 55);
 
   const latSpan = bbox.maxLat - bbox.minLat;
   const lngSpan = bbox.maxLng - bbox.minLng;
-  const hotspots = [
+  const hotspots = CITIES[cityId]?.hotspots ?? [
     { lat: bbox.minLat + latSpan * 0.56, lng: bbox.minLng + lngSpan * 0.26 },
-    { lat: bbox.minLat + latSpan * 0.44, lng: bbox.minLng + lngSpan * 0.48 },
-    { lat: bbox.minLat + latSpan * 0.62, lng: bbox.minLng + lngSpan * 0.72 },
   ];
 
   const allQueries = [];
@@ -314,4 +314,35 @@ export function runHotspotBenchmark(options = {}) {
       ((1 - afterStats.avgPointsMeasured / Math.max(1, beforeStats.avgPointsMeasured)) * 100).toFixed(2)
     ),
   };
+}
+
+/**
+ * Optional RedisGeoEngine benchmark for a single size (returns null if redis is null).
+ */
+export async function benchmarkRedisGeo({ redis, n = 5000, k = 5, layout = 'uniform', cityId = 'nyc', queriesCount = 50, seed = 42 } = {}) {
+  if (!redis) return null;
+  const drivers = generateDrivers({ count: n, layout, cityId, seed });
+  const queries = generateQueries({ count: 5 + queriesCount, cityId, layout, seed: seed + 1 });
+  const geo = new RedisGeoEngine({ redis, key: `ridegrid:bench:${n}` });
+  await geo.clear();
+  await geo.insertBatch(drivers);
+
+  for (let i = 0; i < 5; i += 1) {
+    await geo.knn(queries[i].lat, queries[i].lng, k);
+  }
+
+  const samplesUs = [];
+  let pointsSum = 0;
+  let cellsSum = 0;
+  let ringsSum = 0;
+  for (let i = 5; i < queries.length; i += 1) {
+    const t0 = process.hrtime.bigint();
+    const res = await geo.knn(queries[i].lat, queries[i].lng, k);
+    samplesUs.push(Number(process.hrtime.bigint() - t0) / 1000);
+    pointsSum += res.stats.pointsMeasured;
+    cellsSum += res.stats.cellsChecked;
+    ringsSum += res.stats.rings;
+  }
+  await geo.clear();
+  return summarizeSamples(samplesUs, pointsSum, cellsSum, ringsSum, queriesCount);
 }

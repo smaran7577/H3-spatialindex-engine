@@ -3,6 +3,9 @@ export const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3001';
 export const WS_URL =
   import.meta.env.VITE_WS_URL ?? API_URL.replace(/^http/, 'ws') + '/stream';
 
+export const TILE_URL =
+  import.meta.env.VITE_TILE_URL ?? 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+
 async function requestJson(path, options) {
   const res = await fetch(`${API_URL}${path}`, options);
   if (!res.ok) {
@@ -85,16 +88,44 @@ export function runBenchmark({ sizes = '1000,5000,20000', layout = 'uniform', qu
   return requestJson(`/bench?${params.toString()}`);
 }
 
-export function startSimulation({ intervalMs = 250, fraction = 0.1 } = {}) {
+export function startSimulation({ tickMs = 500 } = {}) {
   return requestJson('/sim/start', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ intervalMs, fraction }),
+    body: JSON.stringify({ tickMs }),
   });
 }
 
 export function stopSimulation() {
   return requestJson('/sim/stop', { method: 'POST' });
+}
+
+export function updateSimConfig(config) {
+  return requestJson('/sim/config', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(config),
+  });
+}
+
+export function restoreSimFromRedis() {
+  return requestJson('/sim/restore', { method: 'POST' });
+}
+
+export function triggerSurge(count = 15) {
+  return requestJson('/sim/surge', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ count }),
+  });
+}
+
+export function submitRiderRequest({ pickup, dropoff }) {
+  return requestJson('/rider/request', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ pickup, dropoff }),
+  });
 }
 
 export function batchMatchRiders({ riders, engine }) {

@@ -47,27 +47,36 @@ export default function BenchmarkPage() {
     }
 
     const labels = data.results.map((r) => `n = ${r.n.toLocaleString()}`);
+    const datasets = [
+      {
+        label: 'BruteForce Mean (us)',
+        data: data.results.map((r) => r.bruteForceGreatCircle.meanUs),
+        backgroundColor: 'rgba(239, 68, 68, 0.75)',
+      },
+      {
+        label: 'SquareGrid Mean (us)',
+        data: data.results.map((r) => r.squareGrid.meanUs),
+        backgroundColor: 'rgba(59, 130, 246, 0.85)',
+      },
+      {
+        label: 'H3Grid Mean (us)',
+        data: data.results.map((r) => r.h3Grid.meanUs),
+        backgroundColor: 'rgba(34, 197, 94, 0.85)',
+      },
+    ];
+    if (data.results.some((r) => r.redisGeo)) {
+      datasets.push({
+        label: 'RedisGeo Mean (us)',
+        data: data.results.map((r) => r.redisGeo?.meanUs ?? 0),
+        backgroundColor: 'rgba(168, 85, 247, 0.85)',
+      });
+    }
+
     chartRef.current = new Chart(canvasRef.current, {
       type: 'bar',
       data: {
         labels,
-        datasets: [
-          {
-            label: 'BruteForce Mean (us)',
-            data: data.results.map((r) => r.bruteForceGreatCircle.meanUs),
-            backgroundColor: 'rgba(239, 68, 68, 0.75)',
-          },
-          {
-            label: 'SquareGrid Mean (us)',
-            data: data.results.map((r) => r.squareGrid.meanUs),
-            backgroundColor: 'rgba(59, 130, 246, 0.85)',
-          },
-          {
-            label: 'H3Grid Mean (us)',
-            data: data.results.map((r) => r.h3Grid.meanUs),
-            backgroundColor: 'rgba(34, 197, 94, 0.85)',
-          },
-        ],
+        datasets,
       },
       options: {
         responsive: true,
@@ -147,6 +156,7 @@ export default function BenchmarkPage() {
                   <th>H3 Mean / Median (us)</th>
                   <th>H3 Pts</th>
                   <th>H3 Speedup</th>
+                  <th>RedisGeo Mean (us)</th>
                 </tr>
               </thead>
               <tbody>
@@ -170,6 +180,7 @@ export default function BenchmarkPage() {
                     <td>
                       {row.h3Grid.speedupVsBrute}x ({row.h3Grid.latencyReductionPct}%)
                     </td>
+                    <td>{row.redisGeo ? row.redisGeo.meanUs : 'N/A (no Redis)'}</td>
                   </tr>
                 ))}
               </tbody>

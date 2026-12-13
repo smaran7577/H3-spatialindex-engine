@@ -1,7 +1,7 @@
 import cors from 'cors';
 import express from 'express';
 import { WebSocketServer } from 'ws';
-import { runSizeBenchmarks } from '@ridegrid/bench';
+import { benchmarkRedisGeo, runSizeBenchmarks } from '@ridegrid/bench';
 import { RedisGeoEngine } from '@ridegrid/engine';
 import { CITIES, TripSimulation, getCity, sampleCityPoint } from '@ridegrid/sim';
 import { getRoutePolyline } from './osrm.js';
@@ -420,7 +420,7 @@ export function createApp(options = {}) {
     return res.json({ ok: true, ...summary });
   });
 
-  app.get('/bench', (req, res) => {
+  app.get('/bench', async (req, res) => {
     const rawSizes = String(req.query.sizes ?? '1000,5000,20000');
     const sizes = rawSizes
       .split(',')
@@ -439,10 +439,24 @@ export function createApp(options = {}) {
       sizes,
       queriesCount,
       k,
+      cityId: sim.cityId,
       layout,
       bbox: sim.city.bbox,
       verifyParity: true,
     });
+
+    if (redisClient) {
+      for (const r of results) {
+        r.redisGeo = await benchmarkRedisGeo({
+          redis: redisClient,
+          n: r.n,
+          k,
+          cityId: sim.cityId,
+          layout,
+          queriesCount: 40,
+        });
+      }
+    }
 
     return res.json({ sizes, k, layout, city: sim.cityId, queriesCount, results });
   });

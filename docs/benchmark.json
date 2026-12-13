@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-12T14:20:04.614Z",
+  "generatedAt": "2026-12-13T10:36:13.362Z",
   "config": {
     "sizes": [
       1000,
@@ -17,45 +17,46 @@
       "queriesCount": 200,
       "parityVerified": true,
       "params": {
-        "cellSizeKm": 1.4844,
+        "cellSizeKm": 1.3042,
         "h3Res": 8
       },
       "bruteForceEuclidean": {
-        "meanUs": 175.29,
-        "medianUs": 167.6,
-        "p95Us": 236.13,
+        "meanUs": 175.48,
+        "medianUs": 168.15,
+        "p95Us": 237.63,
         "avgPointsMeasured": 1000,
         "avgCellsChecked": 0,
         "avgRings": 0
       },
       "bruteForceGreatCircle": {
-        "meanUs": 179.18,
-        "medianUs": 175.29,
-        "p95Us": 231.75,
+        "meanUs": 181.93,
+        "medianUs": 175.13,
+        "p95Us": 237.13,
         "avgPointsMeasured": 1000,
         "avgCellsChecked": 0,
         "avgRings": 0
       },
       "squareGrid": {
-        "meanUs": 5.69,
-        "medianUs": 5.63,
-        "p95Us": 7.63,
-        "avgPointsMeasured": 22.93,
-        "avgCellsChecked": 9.24,
-        "avgRings": 2.06,
-        "speedupVsBrute": 30.81,
-        "latencyReductionPct": 96.75
+        "meanUs": 4.73,
+        "medianUs": 4.48,
+        "p95Us": 6.13,
+        "avgPointsMeasured": 27.4,
+        "avgCellsChecked": 8.82,
+        "avgRings": 2.02,
+        "speedupVsBrute": 37.1,
+        "latencyReductionPct": 97.3
       },
       "h3Grid": {
-        "meanUs": 33.47,
-        "medianUs": 28.85,
-        "p95Us": 51.04,
-        "avgPointsMeasured": 34.84,
-        "avgCellsChecked": 45.4,
-        "avgRings": 4.34,
-        "speedupVsBrute": 5.35,
-        "latencyReductionPct": 81.32
-      }
+        "meanUs": 33.01,
+        "medianUs": 32.54,
+        "p95Us": 49.33,
+        "avgPointsMeasured": 43.95,
+        "avgCellsChecked": 36.1,
+        "avgRings": 3.93,
+        "speedupVsBrute": 5.51,
+        "latencyReductionPct": 81.86
+      },
+      "redisGeo": null
     },
     {
       "n": 5000,
@@ -64,45 +65,46 @@
       "queriesCount": 200,
       "parityVerified": true,
       "params": {
-        "cellSizeKm": 0.6638,
-        "h3Res": 8
+        "cellSizeKm": 0.5832,
+        "h3Res": 9
       },
       "bruteForceEuclidean": {
-        "meanUs": 1037.57,
-        "medianUs": 1010.65,
-        "p95Us": 1182.92,
+        "meanUs": 1033.57,
+        "medianUs": 1010.25,
+        "p95Us": 1172.96,
         "avgPointsMeasured": 5000,
         "avgCellsChecked": 0,
         "avgRings": 0
       },
       "bruteForceGreatCircle": {
-        "meanUs": 1064.71,
-        "medianUs": 1040.35,
-        "p95Us": 1227.79,
+        "meanUs": 1065.88,
+        "medianUs": 1040.17,
+        "p95Us": 1233.58,
         "avgPointsMeasured": 5000,
         "avgCellsChecked": 0,
         "avgRings": 0
       },
       "squareGrid": {
-        "meanUs": 4.43,
-        "medianUs": 4,
-        "p95Us": 6.58,
-        "avgPointsMeasured": 23.45,
-        "avgCellsChecked": 9.57,
-        "avgRings": 2.05,
-        "speedupVsBrute": 234.21,
-        "latencyReductionPct": 99.57
+        "meanUs": 4.99,
+        "medianUs": 4.88,
+        "p95Us": 6.88,
+        "avgPointsMeasured": 29.11,
+        "avgCellsChecked": 9.06,
+        "avgRings": 2.01,
+        "speedupVsBrute": 207.13,
+        "latencyReductionPct": 99.52
       },
       "h3Grid": {
-        "meanUs": 35.82,
-        "medianUs": 32.56,
-        "p95Us": 63.79,
-        "avgPointsMeasured": 85.7,
-        "avgCellsChecked": 21.7,
-        "avgRings": 3.15,
-        "speedupVsBrute": 29.72,
-        "latencyReductionPct": 96.64
-      }
+        "meanUs": 28.24,
+        "medianUs": 26.04,
+        "p95Us": 45.42,
+        "avgPointsMeasured": 39.4,
+        "avgCellsChecked": 40.72,
+        "avgRings": 4.14,
+        "speedupVsBrute": 37.74,
+        "latencyReductionPct": 97.35
+      },
+      "redisGeo": null
     },
     {
       "n": 20000,
@@ -111,45 +113,46 @@
       "queriesCount": 200,
       "parityVerified": true,
       "params": {
-        "cellSizeKm": 0.3319,
+        "cellSizeKm": 0.2916,
         "h3Res": 9
       },
       "bruteForceEuclidean": {
-        "meanUs": 5559.92,
-        "medianUs": 5124.35,
-        "p95Us": 6867.63,
+        "meanUs": 5563.63,
+        "medianUs": 5113.81,
+        "p95Us": 6841.13,
         "avgPointsMeasured": 20000,
         "avgCellsChecked": 0,
         "avgRings": 0
       },
       "bruteForceGreatCircle": {
-        "meanUs": 5369.45,
-        "medianUs": 4931.92,
-        "p95Us": 6920.13,
+        "meanUs": 5411.72,
+        "medianUs": 4961.79,
+        "p95Us": 6971.92,
         "avgPointsMeasured": 20000,
         "avgCellsChecked": 0,
         "avgRings": 0
       },
       "squareGrid": {
-        "meanUs": 10.18,
-        "medianUs": 9.31,
-        "p95Us": 17.58,
-        "avgPointsMeasured": 23.85,
-        "avgCellsChecked": 9.65,
-        "avgRings": 2.04,
-        "speedupVsBrute": 546.16,
-        "latencyReductionPct": 99.82
+        "meanUs": 15.23,
+        "medianUs": 11.21,
+        "p95Us": 15.96,
+        "avgPointsMeasured": 29.08,
+        "avgCellsChecked": 8.88,
+        "avgRings": 1.99,
+        "speedupVsBrute": 365.31,
+        "latencyReductionPct": 99.73
       },
       "h3Grid": {
-        "meanUs": 44.42,
-        "medianUs": 42.02,
-        "p95Us": 63.04,
-        "avgPointsMeasured": 70.75,
-        "avgCellsChecked": 29.98,
-        "avgRings": 3.61,
-        "speedupVsBrute": 120.88,
-        "latencyReductionPct": 99.17
-      }
+        "meanUs": 43.72,
+        "medianUs": 39.21,
+        "p95Us": 76.46,
+        "avgPointsMeasured": 87.97,
+        "avgCellsChecked": 22.15,
+        "avgRings": 3.17,
+        "speedupVsBrute": 123.78,
+        "latencyReductionPct": 99.19
+      },
+      "redisGeo": null
     }
   ],
   "layoutComparison20k": {
@@ -160,45 +163,46 @@
       "queriesCount": 200,
       "parityVerified": true,
       "params": {
-        "cellSizeKm": 0.3319,
+        "cellSizeKm": 0.2916,
         "h3Res": 9
       },
       "bruteForceEuclidean": {
-        "meanUs": 5559.92,
-        "medianUs": 5124.35,
-        "p95Us": 6867.63,
+        "meanUs": 5563.63,
+        "medianUs": 5113.81,
+        "p95Us": 6841.13,
         "avgPointsMeasured": 20000,
         "avgCellsChecked": 0,
         "avgRings": 0
       },
       "bruteForceGreatCircle": {
-        "meanUs": 5369.45,
-        "medianUs": 4931.92,
-        "p95Us": 6920.13,
+        "meanUs": 5411.72,
+        "medianUs": 4961.79,
+        "p95Us": 6971.92,
         "avgPointsMeasured": 20000,
         "avgCellsChecked": 0,
         "avgRings": 0
       },
       "squareGrid": {
-        "meanUs": 10.18,
-        "medianUs": 9.31,
-        "p95Us": 17.58,
-        "avgPointsMeasured": 23.85,
-        "avgCellsChecked": 9.65,
-        "avgRings": 2.04,
-        "speedupVsBrute": 546.16,
-        "latencyReductionPct": 99.82
+        "meanUs": 15.23,
+        "medianUs": 11.21,
+        "p95Us": 15.96,
+        "avgPointsMeasured": 29.08,
+        "avgCellsChecked": 8.88,
+        "avgRings": 1.99,
+        "speedupVsBrute": 365.31,
+        "latencyReductionPct": 99.73
       },
       "h3Grid": {
-        "meanUs": 44.42,
-        "medianUs": 42.02,
-        "p95Us": 63.04,
-        "avgPointsMeasured": 70.75,
-        "avgCellsChecked": 29.98,
-        "avgRings": 3.61,
-        "speedupVsBrute": 120.88,
-        "latencyReductionPct": 99.17
-      }
+        "meanUs": 43.72,
+        "medianUs": 39.21,
+        "p95Us": 76.46,
+        "avgPointsMeasured": 87.97,
+        "avgCellsChecked": 22.15,
+        "avgRings": 3.17,
+        "speedupVsBrute": 123.78,
+        "latencyReductionPct": 99.19
+      },
+      "redisGeo": null
     },
     "clustered": {
       "n": 20000,
@@ -207,44 +211,44 @@
       "queriesCount": 200,
       "parityVerified": true,
       "params": {
-        "cellSizeKm": 0.3319,
+        "cellSizeKm": 0.2916,
         "h3Res": 9
       },
       "bruteForceEuclidean": {
-        "meanUs": 5419.35,
-        "medianUs": 4924.9,
-        "p95Us": 6694.5,
+        "meanUs": 5544.34,
+        "medianUs": 5072.73,
+        "p95Us": 6829.54,
         "avgPointsMeasured": 20000,
         "avgCellsChecked": 0,
         "avgRings": 0
       },
       "bruteForceGreatCircle": {
-        "meanUs": 5385.5,
-        "medianUs": 4907.85,
-        "p95Us": 6842.42,
+        "meanUs": 5440.63,
+        "medianUs": 4923.94,
+        "p95Us": 6925.5,
         "avgPointsMeasured": 20000,
         "avgCellsChecked": 0,
         "avgRings": 0
       },
       "squareGrid": {
-        "meanUs": 9.35,
-        "medianUs": 4.54,
-        "p95Us": 20.5,
-        "avgPointsMeasured": 26.41,
-        "avgCellsChecked": 42.44,
-        "avgRings": 3.73,
-        "speedupVsBrute": 579.61,
-        "latencyReductionPct": 99.83
+        "meanUs": 74.67,
+        "medianUs": 27.29,
+        "p95Us": 392.13,
+        "avgPointsMeasured": 331.15,
+        "avgCellsChecked": 8.59,
+        "avgRings": 1.66,
+        "speedupVsBrute": 74.25,
+        "latencyReductionPct": 98.65
       },
       "h3Grid": {
-        "meanUs": 54.73,
-        "medianUs": 34.04,
-        "p95Us": 128.42,
-        "avgPointsMeasured": 48.3,
-        "avgCellsChecked": 88.19,
-        "avgRings": 5.79,
-        "speedupVsBrute": 98.4,
-        "latencyReductionPct": 98.98
+        "meanUs": 187.94,
+        "medianUs": 196.69,
+        "p95Us": 304.13,
+        "avgPointsMeasured": 264.01,
+        "avgCellsChecked": 30,
+        "avgRings": 3.29,
+        "speedupVsBrute": 28.95,
+        "latencyReductionPct": 96.55
       }
     }
   },
@@ -256,104 +260,104 @@
     "squareSweep": [
       {
         "cellSizeKm": 0.2,
-        "meanUs": 4.11,
-        "medianUs": 4.25,
-        "p95Us": 6.29,
-        "avgPointsMeasured": 17,
-        "avgCellsChecked": 18.73,
-        "avgRings": 2.62
+        "meanUs": 4.68,
+        "medianUs": 3.63,
+        "p95Us": 9.58,
+        "avgPointsMeasured": 20.73,
+        "avgCellsChecked": 13.13,
+        "avgRings": 2.26
       },
       {
         "cellSizeKm": 0.35,
-        "meanUs": 4.29,
-        "medianUs": 4.08,
-        "p95Us": 6,
-        "avgPointsMeasured": 25.46,
-        "avgCellsChecked": 9.14,
-        "avgRings": 2.02
+        "meanUs": 7,
+        "medianUs": 7.13,
+        "p95Us": 9.63,
+        "avgPointsMeasured": 41.59,
+        "avgCellsChecked": 8.88,
+        "avgRings": 1.99
       },
       {
         "cellSizeKm": 0.5,
-        "meanUs": 8.09,
-        "medianUs": 8.33,
-        "p95Us": 10.71,
-        "avgPointsMeasured": 48.63,
-        "avgCellsChecked": 8.63,
-        "avgRings": 1.97
+        "meanUs": 18.37,
+        "medianUs": 14.98,
+        "p95Us": 19.42,
+        "avgPointsMeasured": 80.75,
+        "avgCellsChecked": 8.46,
+        "avgRings": 1.94
       },
       {
         "cellSizeKm": 1,
-        "meanUs": 31.3,
-        "medianUs": 34.67,
-        "p95Us": 42.29,
-        "avgPointsMeasured": 154.86,
-        "avgCellsChecked": 6.88,
-        "avgRings": 1.77
+        "meanUs": 46.42,
+        "medianUs": 53.46,
+        "p95Us": 77.38,
+        "avgPointsMeasured": 222.69,
+        "avgCellsChecked": 5.92,
+        "avgRings": 1.64
       },
       {
         "cellSizeKm": 2,
-        "meanUs": 99.64,
-        "medianUs": 18.75,
-        "p95Us": 190.54,
-        "avgPointsMeasured": 384.14,
-        "avgCellsChecked": 4.26,
-        "avgRings": 1.46
+        "meanUs": 110.5,
+        "medianUs": 30.04,
+        "p95Us": 324.42,
+        "avgPointsMeasured": 520.36,
+        "avgCellsChecked": 3.67,
+        "avgRings": 1.35
       },
       {
         "cellSizeKm": 4,
-        "meanUs": 200.85,
-        "medianUs": 70.83,
-        "p95Us": 774.54,
-        "avgPointsMeasured": 901.65,
-        "avgCellsChecked": 2.49,
-        "avgRings": 1.24
+        "meanUs": 226.94,
+        "medianUs": 128.29,
+        "p95Us": 1114.63,
+        "avgPointsMeasured": 1015.63,
+        "avgCellsChecked": 1.96,
+        "avgRings": 1.14
       }
     ],
     "h3Sweep": [
       {
         "res": 6,
-        "meanUs": 297.72,
-        "medianUs": 304.02,
-        "p95Us": 421.33,
-        "avgPointsMeasured": 331.32,
-        "avgCellsChecked": 24.22,
+        "meanUs": 382.51,
+        "medianUs": 377.33,
+        "p95Us": 585.13,
+        "avgPointsMeasured": 535.8,
+        "avgCellsChecked": 23.96,
         "avgRings": 3
       },
       {
         "res": 7,
-        "meanUs": 173.9,
-        "medianUs": 176.23,
-        "p95Us": 209.71,
-        "avgPointsMeasured": 109.98,
-        "avgCellsChecked": 25.53,
+        "meanUs": 189.71,
+        "medianUs": 190.75,
+        "p95Us": 251.21,
+        "avgPointsMeasured": 147.78,
+        "avgCellsChecked": 25.25,
         "avgRings": 3
       },
       {
         "res": 8,
-        "meanUs": 122.31,
-        "medianUs": 122.79,
-        "p95Us": 144.46,
-        "avgPointsMeasured": 303.49,
+        "meanUs": 189.75,
+        "medianUs": 200.54,
+        "p95Us": 235.5,
+        "avgPointsMeasured": 493.4,
         "avgCellsChecked": 19,
         "avgRings": 3
       },
       {
         "res": 9,
-        "meanUs": 37.28,
-        "medianUs": 41.13,
-        "p95Us": 53.63,
-        "avgPointsMeasured": 70.68,
-        "avgCellsChecked": 30.07,
-        "avgRings": 3.62
+        "meanUs": 42.29,
+        "medianUs": 36.25,
+        "p95Us": 75.38,
+        "avgPointsMeasured": 88.8,
+        "avgCellsChecked": 22.51,
+        "avgRings": 3.19
       },
       {
         "res": 10,
-        "meanUs": 36.63,
-        "medianUs": 29.44,
-        "p95Us": 48.08,
-        "avgPointsMeasured": 24.3,
-        "avgCellsChecked": 71.23,
-        "avgRings": 5.32
+        "meanUs": 39.36,
+        "medianUs": 33.25,
+        "p95Us": 54.58,
+        "avgPointsMeasured": 30.87,
+        "avgCellsChecked": 53.02,
+        "avgRings": 4.65
       }
     ]
   },
@@ -362,42 +366,42 @@
     "steps": 5,
     "bruteForce": {
       "totalMoves": 100000,
-      "elapsedMs": 4.3,
-      "movesPerSec": 23264151
+      "elapsedMs": 4.4,
+      "movesPerSec": 22749459
     },
     "squareGrid": {
       "totalMoves": 100000,
       "elapsedMs": 8.94,
-      "movesPerSec": 11180887
+      "movesPerSec": 11189385
     },
     "h3Grid": {
       "totalMoves": 100000,
-      "elapsedMs": 90.04,
-      "movesPerSec": 1110633
+      "elapsedMs": 77.94,
+      "movesPerSec": 1282973
     }
   },
   "hotspotBeforeAfter": {
     "n": 20000,
     "res": 9,
-    "refinedCellCount": 91,
+    "refinedCellCount": 96,
     "before": {
-      "meanUs": 574.89,
-      "medianUs": 584.6,
-      "p95Us": 728.13,
-      "avgPointsMeasured": 1433.35,
-      "avgCellsChecked": 19,
+      "meanUs": 492.51,
+      "medianUs": 441.19,
+      "p95Us": 1061.83,
+      "avgPointsMeasured": 1240.38,
+      "avgCellsChecked": 19.09,
       "avgRings": 3
     },
     "after": {
-      "meanUs": 244,
-      "medianUs": 243.38,
-      "p95Us": 293.96,
-      "avgPointsMeasured": 348.35,
-      "avgCellsChecked": 25.04,
+      "meanUs": 161.55,
+      "medianUs": 154.69,
+      "p95Us": 260.88,
+      "avgPointsMeasured": 255.24,
+      "avgCellsChecked": 22.71,
       "avgRings": 3
     },
-    "speedupAfterVsBefore": 2.36,
-    "pointsReductionPct": 75.7
+    "speedupAfterVsBefore": 3.05,
+    "pointsReductionPct": 79.42
   },
-  "resumeBullet": "Built RideGrid, a spatial k-NN driver-matching engine in Node.js comparing BruteForce, SquareGrid, and Uber H3 hexagonal indexing (h3-js); achieved 546.16x speedup (99.82% latency reduction) with SquareGrid and 120.88x speedup (99.17% latency reduction) with H3Grid at n=20,000 (k=5), measuring ~23.85–70.75 drivers/query vs 20,000 while sustaining 1,110,633–11,180,887 O(1) driver updates/sec."
+  "resumeBullet": "Built RideGrid, a spatial k-NN driver-matching engine in Node.js comparing BruteForce, SquareGrid, and Uber H3 hexagonal indexing (h3-js); achieved 365.31x speedup (99.73% latency reduction) with SquareGrid and 123.78x speedup (99.19% latency reduction) with H3Grid at n=20,000 (k=5), measuring ~29.08–87.97 drivers/query vs 20,000 while sustaining 1,282,973–11,189,385 O(1) driver updates/sec."
 }

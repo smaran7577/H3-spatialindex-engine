@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  benchmarkRedisGeo,
   benchmarkSize,
   runHotspotBenchmark,
   runMoveThroughput,
@@ -16,16 +17,42 @@ const sizes = [1000, 5000, 20000];
 const k = 5;
 const queriesCount = 200;
 
-console.log('Running RideGrid M3 Benchmark Suite (verifying exact parity before timing)...\n');
+console.log('Running RideGrid NYC Benchmark Suite (verifying exact parity before timing)...\n');
 
 const sizeResults = runSizeBenchmarks({
   sizes,
   k,
+  cityId: 'nyc',
   layout: 'uniform',
   queriesCount,
   warmupCount: 40,
   verifyParity: true,
 });
+
+// Optional RedisGeo benchmark if Redis is running locally or via REDIS_URL
+let redisClient = null;
+try {
+  const { default: Redis } = await import('ioredis');
+  const probe = new Redis(process.env.REDIS_URL || 'redis://127.0.0.1:6379', {
+    maxRetriesPerRequest: 0,
+    enableOfflineQueue: false,
+    lazyConnect: true,
+    retryStrategy: () => null,
+  });
+  probe.on('error', () => {});
+  await probe.connect();
+  await probe.ping();
+  redisClient = probe;
+} catch {
+  redisClient = null;
+}
+
+for (const r of sizeResults) {
+  r.redisGeo = redisClient
+    ? await benchmarkRedisGeo({ redis: redisClient, n: r.n, k, cityId: 'nyc', layout: 'uniform' })
+    : null;
+}
+if (redisClient) await redisClient.quit();
 
 const clustered20k = benchmarkSize({
   n: 20000,
