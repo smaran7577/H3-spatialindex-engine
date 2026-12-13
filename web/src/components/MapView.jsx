@@ -321,7 +321,6 @@ export default function MapView({
     group.clearLayers();
     if (!activeRequests?.length) return;
 
-    const driverLookup = new Map(drivers.map((d) => [d.id, d]));
     for (const req of activeRequests.slice(0, 60)) {
       if (!req.pickup) continue;
       L.circleMarker([req.pickup.lat, req.pickup.lng], {
@@ -333,19 +332,8 @@ export default function MapView({
       })
         .bindTooltip(`Rider ${req.id} (${req.state})`)
         .addTo(group);
-
-      if (req.driverId && driverLookup.has(req.driverId)) {
-        const drv = driverLookup.get(req.driverId);
-        L.polyline(
-          [
-            [req.pickup.lat, req.pickup.lng],
-            [drv.lat, drv.lng],
-          ],
-          { color: '#fbbf24', weight: 1.5, dashArray: '3 4', opacity: 0.8 }
-        ).addTo(group);
-      }
     }
-  }, [activeRequests, drivers]);
+  }, [activeRequests]);
 
   // Render query pin, k-nearest matches, batch matches, and Rider Mode OSRM route
   useEffect(() => {

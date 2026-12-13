@@ -119,6 +119,22 @@ export function createApp(options = {}) {
     simTimer = setInterval(() => {
       const tick = sim.step();
       if (tick.driverUpdates.length > 0) {
+        // Keep RideGridState in sync with live simulation positions & availability
+        for (let i = 0; i < tick.driverUpdates.length; i += 1) {
+          const u = tick.driverUpdates[i];
+          state.moveDriver(u.id, u.lat, u.lng);
+          const d = state.drivers.get(u.id);
+          if (d) {
+            const avail = u.state === 'IDLE';
+            if (d.attrs.available !== avail) {
+              d.attrs.available = avail;
+              state.bruteGc.setAttrs(u.id, { available: avail });
+              state.bruteEu.setAttrs(u.id, { available: avail });
+              state.square.setAttrs(u.id, { available: avail });
+              state.h3.setAttrs(u.id, { available: avail });
+            }
+          }
+        }
         pubsubHub.publish(REDIS_CHANNELS.DRIVER_UPDATES, {
           type: 'driver_updates',
           updates: tick.driverUpdates,

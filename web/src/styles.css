@@ -28,6 +28,27 @@ body {
   display: flex;
   flex-direction: column;
   height: 100vh;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.app-shell.light {
+  --bg: #f1f5f9;
+  --panel: #ffffff;
+  --panel-alt: #f8fafc;
+  --border: #cbd5e1;
+  --text: #0f172a;
+  --muted: #475569;
+  --accent: #2563eb;
+}
+
+.app-shell.light .leaflet-tile-pane {
+  filter: none;
+}
+
+.app-shell.light .map-hint {
+  background: rgba(255, 255, 255, 0.92);
+  color: #0f172a;
 }
 
 .topbar {

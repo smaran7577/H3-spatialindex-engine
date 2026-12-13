@@ -31,6 +31,7 @@ function formatDist(dist, unit, displayUnit = 'mi') {
 export default function App() {
   const [tab, setTab] = useState('map'); // 'map' | 'metrics' | 'bench'
   const [mode, setMode] = useState('ops'); // 'ops' | 'rider'
+  const [theme, setTheme] = useState('dark'); // 'dark' | 'light'
 
   const [cityId, setCityId] = useState('nyc');
   const [cityConfig, setCityConfig] = useState({
@@ -214,6 +215,15 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [explainPlaying, explainStep, explainData]);
 
+  // Auto-refresh nearest drivers every 5 seconds when simulation is running in Ops mode
+  useEffect(() => {
+    if (!simRunning || mode !== 'ops' || !queryPoint || explainPlaying) return;
+    const timer = setInterval(() => {
+      runQuery(queryPoint.lat, queryPoint.lng);
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [simRunning, mode, queryPoint, explainPlaying, runQuery]);
+
   const runQuery = useCallback(
     async (lat, lng, overrides = {}) => {
       const activeEngine = overrides.engine ?? engine;
@@ -385,7 +395,7 @@ export default function App() {
       : '—';
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${theme}`}>
       <header className="topbar">
         <div className="brand">
           <h1>RideGrid</h1>
@@ -428,6 +438,13 @@ export default function App() {
             onClick={() => setTab('bench')}
           >
             Benchmarks
+          </button>
+          <button
+            className="tab-btn"
+            onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+            title="Toggle Night / Day View"
+          >
+            {theme === 'dark' ? '☀️ Day' : '🌙 Night'}
           </button>
         </div>
       </header>
