@@ -270,7 +270,7 @@ export default function App() {
     }
 
     // Rider mode: tap pickup, then tap drop-off
-    if (!riderDraft || (riderDraft.pickup && riderDraft.dropoff)) {
+    if (!riderDraft?.pickup || (riderDraft.pickup && riderDraft.dropoff)) {
       setRiderDraft({ pickup: { lat, lng }, dropoff: null });
       setRiderRide(null);
       return;
@@ -289,7 +289,14 @@ export default function App() {
         const req = res.request;
         setRiderRide({
           requestId: req.id,
-          status: req.state === 'MATCHED' ? 'TO_PICKUP' : 'FINDING',
+          status:
+            req.state === 'COMPLETED'
+              ? 'COMPLETED'
+              : req.state === 'PICKED_UP'
+              ? 'ON_TRIP'
+              : req.state === 'MATCHED'
+              ? 'TO_PICKUP'
+              : 'FINDING',
           driverId: req.driverId,
           distM: req.matchDistM,
           routeSource: res.routeSource,
@@ -351,10 +358,31 @@ export default function App() {
   const matchedDriverObj = riderRide?.driverId
     ? drivers.find((d) => d.id === riderRide.driverId)
     : null;
-  const etaMinutes =
-    riderRide?.distM != null
-      ? Math.max(1, Math.round((riderRide.distM / 1000 / (cityConfig.avgSpeedKmh || 19)) * 60))
+
+  // Live remaining distance & ETA countdown based on driver's current coordinates
+  let liveRemainingM = riderRide?.distM ?? null;
+  const targetPt =
+    riderRide?.status === 'ON_TRIP' ? riderDraft?.dropoff : riderDraft?.pickup;
+  if (matchedDriverObj && targetPt) {
+    const dLat = ((targetPt.lat - matchedDriverObj.lat) * Math.PI) / 180;
+    const dLng = ((targetPt.lng - matchedDriverObj.lng) * Math.PI) / 180;
+    const lat1 = (matchedDriverObj.lat * Math.PI) / 180;
+    const lat2 = (targetPt.lat * Math.PI) / 180;
+    const a =
+      Math.sin(dLat / 2) ** 2 +
+      Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
+    liveRemainingM = 6371007.18 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+  const etaSeconds =
+    liveRemainingM != null
+      ? Math.max(1, Math.round(liveRemainingM / (((cityConfig.avgSpeedKmh || 19) * 1000) / 3600)))
       : null;
+  const etaLabel =
+    etaSeconds != null
+      ? etaSeconds < 60
+        ? `${etaSeconds}s`
+        : `${Math.ceil(etaSeconds / 60)} min`
+      : '—';
 
   return (
     <div className="app-shell">
@@ -439,8 +467,39 @@ export default function App() {
                   Redis cache + straight-line fallback.
                 </p>
                 {!riderRide && (
-                  <div className="agree-badge ok">
-                    {riderDraft?.pickup ? 'Now tap drop-off on map' : 'Tap pickup on map'}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <div className="agree-badge ok">
+                      {riderDraft?.pickup ? 'Now tap drop-off on map' : 'Tap pickup on map'}
+                    </div>
+                    <button
+                      className="small-btn"
+                      onClick={async () => {
+                        const p = cityConfig.hotspots?.[0] ?? { lat: 40.758, lng: -73.9855 };
+                        const d = cityConfig.hotspots?.[1] ?? { lat: 40.7075, lng: -74.0113 };
+                        const demoDraft = {
+                          pickup: { lat: p.lat, lng: p.lng },
+                          dropoff: { lat: d.lat, lng: d.lng },
+                        };
+                        setRiderDraft(demoDraft);
+                        setRiderRide({ status: 'FINDING' });
+                        if (!simRunning) {
+                          await startSimulation({ tickMs: 500 });
+                          setSimRunning(true);
+                        }
+                        const res = await submitRiderRequest(demoDraft);
+                        const req = res.request;
+                        setRiderRide({
+                          requestId: req.id,
+                          status: req.state === 'MATCHED' ? 'TO_PICKUP' : 'FINDING',
+                          driverId: req.driverId,
+                          distM: req.matchDistM,
+                          routeSource: res.routeSource,
+                          polyline: res.polyline,
+                        });
+                      }}
+                    >
+                      Quick Demo Ride (Hotspot 1 → Hotspot 2)
+                    </button>
                   </div>
                 )}
                 {riderRide?.status === 'FINDING' && (
@@ -450,8 +509,22 @@ export default function App() {
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                     <div className="agree-badge ok">
                       {riderRide.status === 'TO_PICKUP'
-                        ? `Driver en route · ETA ~${etaMinutes ?? 2} min`
-                        : 'On trip to drop-off'}
+                        ? `${matchedDriverObj?.attrs?.type === 'bike' ? '🏍️' : matchedDriverObj?.attrs?.type === 'auto' ? '🛺' : '🚕'} Driver en route · ETA ${etaLabel}`
+                        : `${matchedDriverObj?.attrs?.type === 'bike' ? '🏍️' : matchedDriverObj?.attrs?.type === 'auto' ? '🛺' : '🚕'} On trip · ETA ${etaLabel}`}
+                    </div>
+                    <div className="btn-group">
+                      {[1, 5, 20].map((s) => (
+                        <button
+                          key={s}
+                          className={`pill-btn ${speed === s ? 'active' : ''}`}
+                          onClick={() => {
+                            setSpeed(s);
+                            updateSimConfig({ speed: s });
+                          }}
+                        >
+                          {s}x speed
+                        </button>
+                      ))}
                     </div>
                     <div className="stat-grid">
                       <div className="stat-box">
@@ -466,10 +539,10 @@ export default function App() {
                         </div>
                       </div>
                       <div className="stat-box">
-                        <div className="label">Pickup Distance</div>
+                        <div className="label">Remaining Distance</div>
                         <div className="value">
-                          {riderRide.distM != null
-                            ? formatDist(riderRide.distM, 'm', cityConfig.distanceUnit)
+                          {liveRemainingM != null
+                            ? formatDist(liveRemainingM, 'm', cityConfig.distanceUnit)
                             : '—'}
                         </div>
                       </div>
@@ -844,6 +917,7 @@ export default function App() {
             explainStep={explainStep}
             batchResult={batchResult}
             riderDraft={riderDraft}
+            riderRide={riderRide}
             riderPolyline={riderRide?.polyline}
             onMapClick={handleMapClick}
           />

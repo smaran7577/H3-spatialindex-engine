@@ -270,6 +270,25 @@ body {
   filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.9);
 }
 
+.rider-vehicle-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #0f172a;
+  border: 2.5px solid #f59e0b;
+  box-shadow: 0 0 12px rgba(245, 158, 11, 0.75);
+  font-size: 18px;
+  line-height: 1;
+}
+
+.rider-vehicle-icon.on-trip {
+  border-color: #22c55e;
+  box-shadow: 0 0 14px rgba(34, 197, 94, 0.85);
+}
+
 .map-hint {
   position: absolute;
   top: 12px;

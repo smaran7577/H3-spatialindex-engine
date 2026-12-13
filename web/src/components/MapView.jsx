@@ -38,6 +38,7 @@ export default function MapView({
   explainStep,
   batchResult,
   riderDraft,
+  riderRide,
   riderPolyline,
   onMapClick,
 }) {
@@ -381,6 +382,37 @@ export default function MapView({
       ).addTo(group);
     }
 
+    // Highlight the assigned Rider View driver with a glowing vehicle icon (bike / auto / cab)
+    if (riderRide?.driverId && (riderRide.status === 'TO_PICKUP' || riderRide.status === 'ON_TRIP')) {
+      const drv = drivers.find((d) => d.id === riderRide.driverId);
+      if (drv) {
+        const vType = drv.attrs?.type ?? 'cab';
+        const emoji = vType === 'bike' ? '🏍️' : vType === 'auto' ? '🛺' : '🚕';
+        const isTrip = riderRide.status === 'ON_TRIP';
+
+        if (!isTrip && riderDraft?.pickup) {
+          L.polyline(
+            [
+              [drv.lat, drv.lng],
+              [riderDraft.pickup.lat, riderDraft.pickup.lng],
+            ],
+            { color: '#f59e0b', weight: 3, dashArray: '6 5', opacity: 0.95 }
+          ).addTo(group);
+        }
+
+        const icon = L.divIcon({
+          className: '',
+          html: `<div class="rider-vehicle-icon ${isTrip ? 'on-trip' : ''}">${emoji}</div>`,
+          iconSize: [34, 34],
+          iconAnchor: [17, 17],
+        });
+
+        L.marker([drv.lat, drv.lng], { icon, zIndexOffset: 1000 })
+          .bindTooltip(`${drv.id} (${vType}) · ${isTrip ? 'On Trip' : 'Approaching Pickup'}`)
+          .addTo(group);
+      }
+    }
+
     if (queryPoint) {
       L.circleMarker([queryPoint.lat, queryPoint.lng], {
         radius: 8,
@@ -440,7 +472,7 @@ export default function MapView({
         }).addTo(group);
       }
     }
-  }, [queryPoint, matchResult, batchResult, riderDraft, riderPolyline]);
+  }, [queryPoint, matchResult, batchResult, riderDraft, riderRide, riderPolyline, drivers]);
 
   return (
     <div className="map-wrap">
