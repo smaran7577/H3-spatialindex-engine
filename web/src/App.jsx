@@ -215,15 +215,6 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [explainPlaying, explainStep, explainData]);
 
-  // Auto-refresh nearest drivers every 5 seconds when simulation is running in Ops mode
-  useEffect(() => {
-    if (!simRunning || mode !== 'ops' || !queryPoint || explainPlaying) return;
-    const timer = setInterval(() => {
-      runQuery(queryPoint.lat, queryPoint.lng);
-    }, 5000);
-    return () => clearInterval(timer);
-  }, [simRunning, mode, queryPoint, explainPlaying, runQuery]);
-
   const runQuery = useCallback(
     async (lat, lng, overrides = {}) => {
       const activeEngine = overrides.engine ?? engine;
@@ -272,6 +263,15 @@ export default function App() {
     },
     [engine, k, vehicleType, onlyAvailable, useDispatchScore, maxRadiusM, autoParam, h3Res, cellSizeKm]
   );
+
+  // Auto-refresh nearest drivers every 5 seconds when simulation is running in Ops mode
+  useEffect(() => {
+    if (!simRunning || mode !== 'ops' || !queryPoint || explainPlaying) return;
+    const timer = setInterval(() => {
+      runQuery(queryPoint.lat, queryPoint.lng);
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [simRunning, mode, queryPoint, explainPlaying, runQuery]);
 
   async function handleMapClick(lat, lng) {
     if (mode === 'ops') {
