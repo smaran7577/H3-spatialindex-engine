@@ -151,7 +151,36 @@ describe('RideGrid Express + WebSocket API (M2)', () => {
     expect(new Set(driverIds).size).toBe(3);
   });
 
-  it('WS /stream pushes driver movement and match events', async () => {
+  it('POST /sim/config, GET /sim/state, POST /sim/surge, and POST /rider/request work end-to-end', async () => {
+    const { app } = createApp({ seedFile });
+
+    const cfg = await request(app)
+      .post('/sim/config')
+      .send({ city: 'nyc', rate: 60, speed: 5, k: 3, engine: 'square', rushHour: true });
+    expect(cfg.status).toBe(200);
+    expect(cfg.body).toMatchObject({ ok: true, city: 'nyc', speed: 5, k: 3, engine: 'square' });
+
+    const st = await request(app).get('/sim/state');
+    expect(st.status).toBe(200);
+    expect(st.body.cityId).toBe('nyc');
+    expect(st.body.drivers.length).toBe(1000);
+
+    const surge = await request(app).post('/sim/surge').send({ count: 5 });
+    expect(surge.status).toBe(200);
+    expect(surge.body.created).toBe(5);
+
+    const ride = await request(app)
+      .post('/rider/request')
+      .send({
+        pickup: { lat: 40.758, lng: -73.9855 },
+        dropoff: { lat: 40.7075, lng: -74.0113 },
+      });
+    expect(ride.status).toBe(201);
+    expect(ride.body.ok).toBe(true);
+    expect(ride.body.polyline.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('WS /stream pushes snapshot, driver_updates, and match events', async () => {
     const { app, attachWebSocket } = createApp({ seedFile });
     const httpServer = http.createServer(app);
     attachWebSocket(httpServer);
@@ -173,31 +202,30 @@ describe('RideGrid Express + WebSocket API (M2)', () => {
 
     await request(httpServer)
       .put('/drivers/drv-0/location')
-      .send({ lat: 17.43, lng: 78.44 });
-    await request(httpServer).get('/nearest?lat=17.43&lng=78.44&k=3&engine=h3');
+      .send({ lat: 40.73, lng: -73.99 });
+    await request(httpServer).get('/nearest?lat=40.73&lng=-73.99&k=3&engine=h3');
 
     await new Promise((r) => setTimeout(r, 80));
 
     const types = received.map((e) => e.type);
-    expect(types).toContain('connected');
+    expect(types).toContain('snapshot');
     expect(types).toContain('driver_move');
     expect(types).toContain('match');
 
     const simStart = await request(httpServer)
       .post('/sim/start')
-      .send({ intervalMs: 60, fraction: 0.1 });
+      .send({ tickMs: 100 });
     expect(simStart.status).toBe(200);
     expect(simStart.body.running).toBe(true);
 
-    await new Promise((r) => setTimeout(r, 150));
+    await new Promise((r) => setTimeout(r, 250));
     const simStop = await request(httpServer).post('/sim/stop');
     expect(simStop.status).toBe(200);
     expect(simStop.body.running).toBe(false);
 
-    const simTick = received.find((e) => e.type === 'sim_tick');
-    expect(simTick).toBeDefined();
-    expect(simTick.movesCount).toBeGreaterThan(0);
-    expect(simTick.indexMovesPerSec).toBeGreaterThan(0);
+    const upd = received.find((e) => e.type === 'driver_updates');
+    expect(upd).toBeDefined();
+    expect(upd.updates.length).toBeGreaterThan(0);
 
     ws.close();
     await new Promise((resolve) => httpServer.close(resolve));
