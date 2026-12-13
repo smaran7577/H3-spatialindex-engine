@@ -1,24 +1,27 @@
-# RideGrid — 3-Minute Demo Script
+# RideGrid — 3-Minute NYC Demo Script
 
 ## Setup Before Presenting
-1. Terminal 1: `npm start --workspace=@ridegrid/server` (starts API + WS on `:3001` with 1,000 drivers).
-2. Terminal 2: `npm run dev --workspace=@ridegrid/web` (starts Vite UI on `:5173`).
-3. Open `http://localhost:5173` in the browser.
+1. Optional Redis (for route caching, state persistence, pub/sub & RedisGeo benchmark):
+   `brew install redis && brew services start redis && redis-cli ping`
+   If skipped, RideGrid runs seamlessly in memory.
+2. Terminal 1: `npm start --workspace=@ridegrid/server` (starts NYC API + WS on `:3001`).
+3. Terminal 2: `npm run dev --workspace=@ridegrid/web` (starts Vite UI on `:5173`).
+4. Open `http://localhost:5173`.
 
 ---
 
-## 0:00 – 0:45 | The Problem & Why BruteForce Breaks
-- **Say:** "Every ride-hailing dispatch checks: given $n$ live drivers and a rider's GPS pin, find the $k$ nearest available drivers. BruteForce measures all $n$ drivers ($O(n \log n)$)."
-- **Show:** Switch dataset to **20k** (`20,000` drivers) and select **Brute**, click on the map. Point out `Points Measured: 20000 / 20000` and latency (~5,000 us).
+## 0:00 – 0:45 | Problem & Geometric Stop Rule (NYC Ops Map)
+- **Say:** "Every ride-hailing dispatch answers: given $n$ live drivers in New York and a rider pin, find the $k$ nearest available drivers without scanning all $n$."
+- **Show:** Select **20k** drivers and **Brute** engine, click Manhattan. Point out `20000 / 20000` points measured (~5.4 ms).
+- **Show:** Switch to **Square** or **H3**, click the same spot, and click **Animate Ring Expansion**. Point out the dashed green $k$-th distance circle vs. the solid purple safe boundary, and the `✓ Agrees with BruteForce` badge.
 
-## 0:45 – 1:35 | SquareGrid & The Geometric Stop Rule
-- **Say:** "Instead of scanning all 20,000 drivers, we hash drivers into grid cells ($O(1)$ update) and expand ring by ring. Finding $k$ candidates is **not** enough to stop—an unseen driver just across the cell edge could be closer. We stop only when the $k$-th distance $\le \text{safe}(r)$."
-- **Show:** Switch engine to **SquareGrid**, click the same spot, and click **Animate Ring Expansion**. Step through rings `0 -> 1 -> 2` showing the dashed green $k$-th circle vs the solid purple safe boundary, plus the green `✓ Agrees with BruteForce` badge.
+## 0:45 – 1:35 | Live NYC Simulation, Rush Hour & Surge
+- **Show:** Click **Start Sim** and set speed to **5x**. Watch grey `IDLE` drivers pick up riders (`TO_PICKUP` amber), drive them (`ON_TRIP` green), and return to `IDLE`.
+- **Show:** Enable **Rush Hour**, **Supply Heatmap**, and **Demand Layer**, then click **Surge (Times Sq)** to inject a burst of Midtown requests.
 
-## 1:35 – 2:20 | H3 Hexagons, Resolution Autotuner & Hotspot Refinement
-- **Say:** "Square grids have corner-to-edge distance asymmetry (~1.41x diagonal vs orthogonal). Uber's H3 uses hexagons where all 6 neighbors sit at equal center-to-center distance. Our autotuner targets ~2.5 drivers/cell, and when a hotspot exceeds 64 drivers, we refine that crowded cell into `res + 1` sub-hexagons."
-- **Show:** Switch to **H3Grid**, toggle **Clustered** layout, enable **Supply Heatmap** to show the 3 red hotspots, and optionally demonstrate **Dispatch Score** or **Batch Match 3 Simultaneous Riders** (zero double-booking).
+## 1:35 – 2:15 | Rider View (OSRM Polyline + Miles)
+- **Show:** Switch to **Rider View**. Tap a pickup near Times Square and a drop-off in Financial District. Show the matched driver card (distance in miles, rating, ETA countdown) and the OSRM road route polyline cached in Redis.
 
-## 2:20 – 3:00 | Live Simulation & Benchmark Proof
-- **Show:** Click **Start Live Sim** to stream `O(1)` driver cell updates over WebSocket and point out the live `moves/sec` counter.
-- **Show:** Switch to the **Benchmarks** tab, click **Run Benchmark (1k, 5k, 20k)**, and point to the Chart.js bar chart: **~120x–550x speedup** (>99% latency reduction) and **~24–71 points measured** out of 20,000 with 0 mismatches across 5,000+ fuzz tests.
+## 2:15 – 3:00 | Live 60s Graphs & Benchmarks
+- **Show:** Open **Live Graphs** to show real-time Active vs. BruteForce latency, driver state counts, wait-time histogram, and Redis route-cache hit rate.
+- **Show:** Open **Benchmarks**, run `1k / 5k / 20k`, and highlight **123x–365x speedup** (>99% latency reduction) and why in-process grids beat Redis GEO's network hop.

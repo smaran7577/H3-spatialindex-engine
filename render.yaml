@@ -11,3 +11,7 @@ services:
         value: production
       - key: PORT
         value: 3001
+      - key: REDIS_URL
+        sync: false
+      - key: OSRM_BASE_URL
+        value: https://router.project-osrm.org
