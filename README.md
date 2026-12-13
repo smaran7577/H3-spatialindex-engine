@@ -1,30 +1,39 @@
-# RideGrid / NearestPlaceFinder
+# RideGrid — Real-Time Spatial $k$-NN Driver Matching & Dispatch Simulator
 
-Real-time Uber-style spatial $k$-NN driver-matching engine and live New York City dispatch simulator built with Node.js (ESM), Express, WebSocket (`ws`), Uber H3 (`h3-js` v4), optional Redis (`ioredis`), React, Vite, Leaflet, and Chart.js.
-
-## Problem Statement
-
-Given $n$ live drivers (GPS coordinates + attributes such as `type`, `available`, `rating`, `idleSeconds`) and a rider's query point `(lat, lng)`, return the $k$ nearest matching drivers **without scanning all $n$ drivers**.
-
-RideGrid implements four engines behind a shared interface (`insert`, `remove`, `move`, `setAttrs`, `knn`):
-
-1. **BruteForce**: scans all $n$ drivers, filters, sorts, and takes $k$ ($O(n \log n)$ baseline).
-2. **SquareGrid**: projected planar square grid with ring-by-ring expansion and a strict geometric stop rule (`kthDist <= safe`).
-3. **H3Grid**: the same ring-expansion and stop-rule algorithm on Uber's H3 hexagonal cells, with an area-based resolution autotuner and automatic hotspot refinement ($T = 64$).
-4. **RedisGeoEngine** *(benchmark/comparison only)*: backed by Redis `GEOADD` / `GEOSEARCH ... BYRADIUS`.
+**RideGrid** is an in-memory spatial indexing engine and live New York City ride-hailing dispatch simulator. Given $n$ moving drivers and a rider's GPS query, it finds the $k$ nearest matching drivers **without scanning all $n$**, comparing **BruteForce**, **SquareGrid**, **Uber H3 (`h3-js` v4)**, and **Redis GEO** behind a unified engine interface.
 
 ---
 
-## Architecture (Where Redis Is & Is Not Used)
+## Key Capabilities
 
-The **matching hot path (`SquareGrid` / `H3Grid` `knn`) stays 100% in-process** and never calls Redis. Redis is strictly optional (`REDIS_URL`): if unset or unreachable, RideGrid falls back to in-memory data structures cleanly.
+- **Four Spatial Engines (`packages/engine`):**
+  - `BruteForce`: $O(n \log n)$ ground-truth baseline (`euclidean` km & `greatCircle` m).
+  - `SquareGrid`: projected planar grid with ring-by-ring expansion and a strict geometric stop rule (`kthDist <= safe`).
+  - `H3Grid`: Uber H3 hexagonal grid with an area-based resolution autotuner (~2.5 drivers/cell) and automatic hotspot refinement ($T = 64$).
+  - `RedisGeoEngine`: `GEOADD` / `GEOSEARCH ... BYRADIUS` comparison engine for benchmarking network-hop vs. in-process spatial indexing.
+- **NYC & Hyderabad Simulation (`packages/sim`):**
+  - Defaults to **New York City** (`lat 40.60–40.88`, `lng -74.03–-73.77`, 8 weighted hotspots, 19 km/h avg speed, miles UI) with polygon land-mask rejection for the Hudson River, East River, and NY Harbor.
+  - Full driver (`IDLE` $\to$ `TO_PICKUP` $\to$ `ON_TRIP`) and request (`WAITING` $\to$ `MATCHED` $\to$ `PICKED_UP` $\to$ `COMPLETED` / `CANCELLED`) state machines, Poisson arrivals, and 1-in-10 `BruteForce` parity auditing.
+- **Optional Redis Integration (`server/src/redis.js`):**
+  - Gracefully optional via `REDIS_URL` (falls back to in-memory with zero crashes if unset or unreachable).
+  - Used for **OSRM route caching** (24h TTL + in-memory LRU), **batched pipeline state persistence**, **multi-instance WebSocket pub/sub**, and the **`RedisGeoEngine` benchmark**.
+- **Interactive Ops & Rider UI (`web/`):**
+  - **Ops Map:** Canvas-accelerated Leaflet map (`L.canvas`) with `requestAnimationFrame` driver interpolation, H3/Square supply & demand heatmaps, hotspot labels, **Query Explainer** (animated ring expansion + $k$-th radius vs. safe boundary), **Dispatch Scoring**, **Batch Matching** (no double-booking), and **Times Square Surge**.
+  - **Rider View:** Tap pickup & drop-off in NYC (or use **Quick Demo Ride**) to fetch an OSRM road route, track the matched vehicle (`🏍️` / `🛺` / `🚕`) with a live ETA countdown, and view trip completion.
+  - **Live 60s Graphs & Benchmarks:** Real-time Chart.js charts (Active vs. BruteForce latency, drivers by state, matched/cancelled counts, wait-time histogram, Redis cache hit rate) and an interactive benchmark runner.
+
+---
+
+## Architecture
+
+The **matching hot path (`SquareGrid` / `H3Grid` `knn`) stays 100% in-process** and never calls Redis.
 
 ```mermaid
 flowchart LR
-  UI["React + Leaflet + Chart.js (web/)"] <-->|REST + WS /stream| API["Express + TripSimulation (server/)"]
+  UI["React + Vite + Leaflet + Chart.js (web/)"] <-->|REST + WS /stream| API["Express + TripSimulation (server/)"]
   API -->|In-process hot path| Grid["SquareGrid / H3Grid (packages/engine)"]
-  API -->|1. Route Cache 24h TTL| Redis[("Optional Redis (ioredis)")]
-  API -->|2. Snapshot Persistence| Redis
+  API -->|1. OSRM Route Cache 24h TTL| Redis[("Optional Redis (ioredis)")]
+  API -->|2. Batched Snapshot Persistence| Redis
   API -->|3. Pub/Sub WS Fan-out| Redis
   API -->|4. Benchmark Comparison| RedisGeo["RedisGeoEngine (GEOADD/GEOSEARCH)"]
   API -->|User trip polyline| OSRM["OSRM Routing API"]
@@ -32,26 +41,10 @@ flowchart LR
 
 ---
 
-## Why a Grid & Why H3?
+## Algorithm & Complexity
 
-- **Why a Grid ($O(1)$ updates):** Real-time dispatch requires high-frequency GPS updates (`move`). Hash-indexed grid cells give $O(1)$ average `insert`, `remove`, `move`, and `setAttrs` without tree rebalancing.
-- **Why Strict Ring Expansion (`kthDist <= safe`):** Finding $k$ drivers in ring 0 is **not** enough to stop—if the rider stands near a cell edge, an unseen driver across the boundary can be closer. Expanding ring by ring until the $k$-th candidate distance $\le \text{safe}(r)$ guarantees 0 mismatches against BruteForce.
-- **Why H3 Hexagons:** Square grids have a $\sqrt{2} \approx 1.41\times$ distance ratio between orthogonal and diagonal neighbors. H3 hexagons have 6 equidistant neighbors, reducing edge distortion and giving clean hierarchical containment for supply/demand heatmaps.
-
----
-
-## How the Simulation Works (`packages/sim`)
-
-- **Cities & Land Mask:** Defaults to **New York City** (`lat 40.60–40.88`, `lng -74.03–-73.77`, average speed 19 km/h, UI distances in **miles**), with **Hyderabad** as a second city option. Uniform and clustered sampling reject water coordinates (Hudson River, East River, NY Harbor) using a polygon land mask.
-- **Driver & Request Lifecycle:**
-  - Drivers transition `IDLE` (grey) $\to$ `TO_PICKUP` (amber) $\to$ `ON_TRIP` (green) $\to$ `IDLE`.
-  - Requests arrive via a Poisson process (`requestsPerMin`), transition `WAITING` $\to$ `MATCHED` $\to$ `PICKED_UP` $\to$ `COMPLETED` (or `CANCELLED` if no driver is within `maxRadiusM` before `waitTimeoutSec`).
-  - Driver availability (`available = state === 'IDLE'`) is kept in sync via `engine.setAttrs(id, { available })`.
-- **Correctness Audit:** Roughly 1 in 10 simulated matches also runs `BruteForce` on the same query to verify 0 parity mismatches and stream live latency comparison metrics.
-
----
-
-## Complexity Analysis
+### Why Strict Ring Expansion (`kthDist <= safe`)?
+Finding $k$ drivers in ring `0` is **not** enough to stop—if a rider stands near a cell edge, an unseen driver across the boundary can still be closer. Expanding ring by ring until the $k$-th candidate distance $\le \text{safe}(r)$ guarantees **0 mismatches** against `BruteForce` across 5,000+ randomized fuzz trials.
 
 | Operation | BruteForce | SquareGrid | H3Grid |
 | :--- | :--- | :--- | :--- |
@@ -59,14 +52,9 @@ flowchart LR
 | `knn` (uniform density) | $O(n \log n)$ | $O(m \log m)$ ($m \ll n$, ~$O(1)$ for fixed $k$) | $O(m \log m)$ ($m \ll n$) |
 | Space | $O(n)$ | $O(n + \text{populated cells})$ | $O(n + \text{populated cells})$ |
 
----
-
-## Trade-offs, Hotspots & Redis GEO
-
-- **Cell-Size / Resolution Trade-off:** Too coarse (e.g. H3 res 6) scans hundreds of drivers per cell; too fine (res 10+) expands many empty rings. Our autotuner targets ~2.5 drivers/cell (`wantedArea = cityArea * 2.5 / n`).
-- **Clustered-Data Limitation & Fix:** At $n = 20{,}000$ in a clustered layout, hotspot cells (Times Square, Financial District) hold hundreds of drivers. **H3 Hotspot Refinement** promotes any cell exceeding $T = 64$ drivers into `res + 1` sub-buckets (stored per coarse cell because H3 aperture-7 child hexagons overlap parent borders) and prunes distant child hexes via the triangle inequality:
-  - Clustered $n = 20{,}000$ (hotspot queries): `492.51 us` (`1,240.38` pts) $\to$ `161.55 us` (`255.24` pts) — **3.05x speedup** and **79.42% fewer points measured**.
-- **In-Process Grid vs. Redis GEO:** In-process `SquareGrid`/`H3Grid` beats `RedisGeoEngine` on per-query latency because it avoids a TCP network round-trip on every `knn` call. Redis GEO is still the right choice when multiple stateless API servers must share one mutable spatial index without writing custom spatial code.
+### Clustered Hotspots & Redis GEO Trade-offs
+- **H3 Hotspot Refinement ($T = 64$):** In dense hotspots (Times Square, Financial District), coarse cells exceeding 64 drivers are refined into `res + 1` sub-buckets (stored per coarse cell because H3 aperture-7 child hexagons overlap parent boundaries) and pruned via triangle-inequality bounds. At $n = 20{,}000$ clustered hotspot queries, this cuts latency from `492.51 us` (`1,240.38` pts) to `161.55 us` (`255.24` pts) — a **3.05x speedup** and **79.42% fewer points measured**.
+- **In-Process Grid vs. Redis GEO:** In-process grids beat `RedisGeoEngine` on per-query latency because they avoid a network round-trip on every `knn` call. Redis GEO is the right choice when multiple stateless API servers must share one mutable spatial index without maintaining custom spatial code.
 
 ---
 
@@ -80,37 +68,51 @@ Measured via `npm run bench` (exact parity verified against `BruteForce` before 
 | 5,000 | 1,065.88 | 4.99 | **207.13x** (99.52% ↓) | 28.24 | **37.74x** (97.35% ↓) | 29.11 / 39.40 |
 | 20,000 | 5,411.72 | 15.23 | **365.31x** (99.73% ↓) | 43.72 | **123.78x** (99.19% ↓) | 29.08 / 87.97 |
 
-- **Move throughput ($n = 20{,}000 \times 5$ steps):** SquareGrid `11,189,385 moves/sec`, H3Grid `1,282,973 moves/sec`.
+- **Update Throughput ($n = 20{,}000 \times 5$ steps):** SquareGrid `11,189,385 moves/sec` | H3Grid `1,282,973 moves/sec`.
 
 ---
 
-## Setup & Run (No Docker Required)
+## Project Layout
+
+```text
+ridegrid/
+├── packages/
+│   ├── engine/   # BruteForce, SquareGrid, H3Grid, RedisGeoEngine, dispatch & batchMatch
+│   ├── sim/      # NYC & Hyderabad city configs, land mask, TripSimulation
+│   └── bench/    # Benchmark runner, sweeps, move throughput, CSV/JSON output
+├── server/       # Express REST API, WebSocket /stream, OSRM cache, optional Redis
+├── web/          # React + Vite + Leaflet + Chart.js Ops & Rider UI
+├── docs/         # benchmark.json, benchmark.csv, DEMO.md
+└── render.yaml   # Free-tier Render deployment blueprint
+```
+
+---
+
+## Quick Start (No Docker Required)
 
 ```bash
-# 1. Install dependencies
+# 1. Install workspace dependencies
 npm install
 
-# 2. (Optional) Start local Redis for route caching, snapshots & RedisGeo
+# 2. (Optional) Start local Redis for route caching, state persistence & RedisGeo
 brew install redis
 brew services start redis
 redis-cli ping
 
-# 3. Run all unit, fuzz, and API tests
+# 3. Run unit, fuzz, and API tests
 npm test
 
-# 4. Run CLI engine demo and NYC benchmarks
+# 4. Run CLI demo and NYC benchmarks
 node packages/engine/demo.js
 npm run bench
 
-# 5. Start API server (:3001) and React UI (:5173)
+# 5. Start API server (:3001) and Web UI (:5173)
 npm start --workspace=@ridegrid/server
 npm run dev --workspace=@ridegrid/web
 ```
 
-### Environment Variables
-- `server/.env.example`: `PORT=3001`, `REDIS_URL=redis://localhost:6379` (optional), `OSRM_BASE_URL=https://router.project-osrm.org`, `SEED_FILE=./data/seed-drivers.json`
-- `web/.env.example`: `VITE_API_URL=http://localhost:3001`, `VITE_WS_URL=ws://localhost:3001/stream`, `VITE_TILE_URL=https://tile.openstreetmap.org/{z}/{x}/{y}.png`
-
-### Deployment (Free Tiers)
-- **Frontend (`web/`):** Deploy on **Vercel** using [web/vercel.json](file:///Users/saismaran/Desktop/untitled%20folder/ridegrid/web/vercel.json) (`VITE_API_URL` and `VITE_WS_URL` pointing to your Render service).
-- **Backend (`server/`):** Deploy on **Render** using [render.yaml](file:///Users/saismaran/Desktop/untitled%20folder/ridegrid/render.yaml). Optionally attach a free-tier **Upstash Redis** `REDIS_URL` in Render's environment settings.
+### Environment Variables & Deployment
+- **Server (`server/.env.example`):** `PORT=3001`, `REDIS_URL` *(optional)*, `OSRM_BASE_URL=https://router.project-osrm.org`, `SEED_FILE=./data/seed-drivers.json`
+- **Web (`web/.env.example`):** `VITE_API_URL=http://localhost:3001`, `VITE_WS_URL=ws://localhost:3001/stream`, `VITE_TILE_URL=https://tile.openstreetmap.org/{z}/{x}/{y}.png`
+- **Free-Tier Hosting:** Deploy `web/` on **Vercel** ([web/vercel.json](file:///Users/saismaran/Desktop/untitled%20folder/ridegrid/web/vercel.json)) and `server/` on **Render** ([render.yaml](file:///Users/saismaran/Desktop/untitled%20folder/ridegrid/render.yaml)), optionally attaching a free-tier **Upstash Redis** `REDIS_URL`.
+- **Demo Guide:** See [docs/DEMO.md](file:///Users/saismaran/Desktop/untitled%20folder/ridegrid/docs/DEMO.md) for a 3-minute walkthrough script.
