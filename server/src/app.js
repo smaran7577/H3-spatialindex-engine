@@ -660,11 +660,29 @@ export function createApp(options = {}) {
       pubsubHub.publish(REDIS_CHANNELS.EVENTS, { type: 'events', events: tick.events });
     }
 
+    // If matched, also fetch road polyline for driver -> pickup so the bike/cab follows streets
+    const reqRecord = sim.requests.get(created.id) ?? created;
+    let pickupPolyline = null;
+    if (reqRecord.driverId) {
+      const assignedDriver = sim.drivers.get(reqRecord.driverId);
+      if (assignedDriver) {
+        const approach = await getRoutePolyline({
+          pickup: { lat: assignedDriver.lat, lng: assignedDriver.lng },
+          dropoff: p,
+          routeCache,
+        });
+        assignedDriver.path = approach.polyline;
+        assignedDriver.pathIndex = 0;
+        pickupPolyline = approach.polyline;
+      }
+    }
+
     return res.status(201).json({
       ok: true,
-      request: sim.requests.get(created.id) ?? created,
+      request: reqRecord,
       routeSource: route.source,
       polyline: route.polyline,
+      pickupPolyline,
       cacheHitRate: routeCache.hitRate,
     });
   });

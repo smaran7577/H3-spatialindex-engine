@@ -266,16 +266,29 @@ export class TripSimulation {
     }
 
     const isKm = this.engineName === 'square';
+    const effectiveMaxRadiusM = req.isUser ? Infinity : this.maxRadiusM;
     let best = null;
     for (const cand of out.results) {
       const distM = isKm ? cand.dist * 1000 : cand.dist;
-      if (distM > this.maxRadiusM) continue;
+      if (distM > effectiveMaxRadiusM) continue;
       const driver = this.drivers.get(cand.id);
       if (!driver || driver.state !== DRIVER_STATES.IDLE) continue;
 
       const scored = scoreDispatchCandidate(distM, driver.attrs);
       if (!best || scored.score < best.score) {
         best = { driver, distM, score: scored.score };
+      }
+    }
+
+    // For user-initiated Rider View requests, widen k if all k nearest were busy
+    if (!best && req.isUser && this.drivers.size > 0) {
+      const fallbackOut = this.activeEngine.knn(req.pickup.lat, req.pickup.lng, 25, filter);
+      for (const cand of fallbackOut.results) {
+        const distM = isKm ? cand.dist * 1000 : cand.dist;
+        const driver = this.drivers.get(cand.id);
+        if (!driver || driver.state !== DRIVER_STATES.IDLE) continue;
+        best = { driver, distM, score: distM };
+        break;
       }
     }
 

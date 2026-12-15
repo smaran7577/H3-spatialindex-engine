@@ -292,6 +292,7 @@ export default function App() {
       setRiderRide({ status: 'FINDING' });
       try {
         if (!simRunning) {
+          await updateSimConfig({ speed: Math.max(speed, 5) });
           await startSimulation({ tickMs: 500 });
           setSimRunning(true);
         }
@@ -311,6 +312,7 @@ export default function App() {
           distM: req.matchDistM,
           routeSource: res.routeSource,
           polyline: res.polyline,
+          pickupPolyline: res.pickupPolyline,
         });
       } catch (err) {
         setError(err.message);
@@ -500,6 +502,7 @@ export default function App() {
                         setRiderDraft(demoDraft);
                         setRiderRide({ status: 'FINDING' });
                         if (!simRunning) {
+                          await updateSimConfig({ speed: Math.max(speed, 5) });
                           await startSimulation({ tickMs: 500 });
                           setSimRunning(true);
                         }
@@ -512,6 +515,7 @@ export default function App() {
                           distM: req.matchDistM,
                           routeSource: res.routeSource,
                           polyline: res.polyline,
+                          pickupPolyline: res.pickupPolyline,
                         });
                       }}
                     >
