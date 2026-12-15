@@ -339,24 +339,32 @@ export class TripSimulation {
     const events = [];
     const driverUpdates = [];
 
-    // 1. Poisson arrivals
-    const lambda = (this.requestsPerMin / 60) * dtSec;
-    const arrivals = samplePoisson(lambda, this.rand);
-    for (let i = 0; i < arrivals; i += 1) {
-      const req = this.createRequest();
-      events.push({
-        type: 'request_created',
-        requestId: req.id,
-        pickup: req.pickup,
-        dropoff: req.dropoff,
-      });
+    // 1. Poisson arrivals (skip background spawns if queue is saturated so user requests aren't starved)
+    if (this.requests.size < 300) {
+      const lambda = (this.requestsPerMin / 60) * dtSec;
+      const arrivals = samplePoisson(lambda, this.rand);
+      for (let i = 0; i < arrivals; i += 1) {
+        const req = this.createRequest();
+        events.push({
+          type: 'request_created',
+          requestId: req.id,
+          pickup: req.pickup,
+          dropoff: req.dropoff,
+        });
+      }
     }
 
-    // 2. Match WAITING requests or cancel after waitTimeoutSec
+    // 2. Match WAITING requests (user-initiated Rider View requests first) or cancel on timeout
+    const waiting = [];
     for (const req of this.requests.values()) {
-      if (req.state !== REQUEST_STATES.WAITING) continue;
+      if (req.state === REQUEST_STATES.WAITING) waiting.push(req);
+    }
+    waiting.sort((a, b) => (a.isUser === b.isUser ? 0 : a.isUser ? -1 : 1));
+
+    for (const req of waiting) {
       const matched = this._tryMatchRequest(req, events);
-      if (!matched && this.simTimeSec - req.createdAtSec >= this.waitTimeoutSec) {
+      const timeoutSec = req.isUser ? Math.max(this.waitTimeoutSec, 120) : this.waitTimeoutSec;
+      if (!matched && this.simTimeSec - req.createdAtSec >= timeoutSec) {
         req.state = REQUEST_STATES.CANCELLED;
         this.metrics.cancellations += 1;
         events.push({ type: 'cancelled', requestId: req.id, pickup: req.pickup });

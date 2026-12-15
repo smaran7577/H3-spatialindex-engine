@@ -111,6 +111,24 @@ export function createApp(options = {}) {
     simRunning = false;
   }
 
+  function syncDriverUpdatesToState(driverUpdates) {
+    for (let i = 0; i < driverUpdates.length; i += 1) {
+      const u = driverUpdates[i];
+      state.moveDriver(u.id, u.lat, u.lng);
+      const d = state.drivers.get(u.id);
+      if (d) {
+        const avail = u.state === 'IDLE';
+        if (d.attrs.available !== avail) {
+          d.attrs.available = avail;
+          state.bruteGc.setAttrs(u.id, { available: avail });
+          state.bruteEu.setAttrs(u.id, { available: avail });
+          state.square.setAttrs(u.id, { available: avail });
+          state.h3.setAttrs(u.id, { available: avail });
+        }
+      }
+    }
+  }
+
   function startSimulation({ tickMs = sim.tickMs } = {}) {
     stopSimulation();
     sim.tickMs = tickMs;
@@ -119,22 +137,7 @@ export function createApp(options = {}) {
     simTimer = setInterval(() => {
       const tick = sim.step();
       if (tick.driverUpdates.length > 0) {
-        // Keep RideGridState in sync with live simulation positions & availability
-        for (let i = 0; i < tick.driverUpdates.length; i += 1) {
-          const u = tick.driverUpdates[i];
-          state.moveDriver(u.id, u.lat, u.lng);
-          const d = state.drivers.get(u.id);
-          if (d) {
-            const avail = u.state === 'IDLE';
-            if (d.attrs.available !== avail) {
-              d.attrs.available = avail;
-              state.bruteGc.setAttrs(u.id, { available: avail });
-              state.bruteEu.setAttrs(u.id, { available: avail });
-              state.square.setAttrs(u.id, { available: avail });
-              state.h3.setAttrs(u.id, { available: avail });
-            }
-          }
-        }
+        syncDriverUpdatesToState(tick.driverUpdates);
         pubsubHub.publish(REDIS_CHANNELS.DRIVER_UPDATES, {
           type: 'driver_updates',
           updates: tick.driverUpdates,
@@ -656,6 +659,9 @@ export function createApp(options = {}) {
 
     // Run one immediate step attempt so the rider gets instant matching feedback
     const tick = sim.step();
+    if (tick.driverUpdates.length > 0) {
+      syncDriverUpdatesToState(tick.driverUpdates);
+    }
     if (tick.events.length > 0) {
       pubsubHub.publish(REDIS_CHANNELS.EVENTS, { type: 'events', events: tick.events });
     }
